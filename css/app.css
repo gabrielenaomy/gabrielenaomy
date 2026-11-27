@@ -225,6 +225,12 @@ button { font: inherit; color: inherit; }
 .stat button { all: unset; cursor: pointer; display: block; border-radius: 12px; padding: 4px; margin: -4px; }
 .stat button:focus-visible { outline: 3px solid var(--brand-400); }
 
+.storage-status { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 8px; }
+.storage-status::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--warning); }
+.storage-status.on::before { background: var(--success); }
+.cloud-card { display: grid; grid-template-columns: 64px 1fr auto; gap: var(--s-6); align-items: center; margin-top: var(--s-16); background: var(--surface-2); border-color: var(--brand-200); }
+.cloud-card .mascot { width: 64px; height: auto; }
+
 .section { margin-top: var(--s-24); }
 .section-head { display: flex; justify-content: space-between; align-items: end; gap: var(--s-4); margin-bottom: var(--s-8); }
 .recent { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 24px; }
@@ -432,6 +438,7 @@ button { font: inherit; color: inherit; }
   .stats { grid-template-columns: 1fr 1fr; gap: 32px 16px; margin-top: var(--s-16); }
   .recent { grid-template-columns: 1fr; }
   .form-row { grid-template-columns: 1fr; }
+  .cloud-card { grid-template-columns: 1fr; justify-items: start; }
   .modal { padding: var(--s-6) var(--s-5); border-radius: var(--r-card); }
   .modal-root { align-items: end; padding: 8px; }
   .toasts { bottom: 92px; }

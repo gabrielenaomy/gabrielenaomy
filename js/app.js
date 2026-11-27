@@ -282,6 +282,7 @@
   let letterFilter = "todas";
 
   function showApp() {
+    if (window.Cloud) Cloud.activate();
     $("#login").hidden = true;
     $("#app").hidden = false;
     $("#brandMascot").innerHTML = M({ mood: "apaixonado", arms: false });
@@ -320,7 +321,13 @@
     const el = $("#view");
     if (G) G.killTweensOf($$("*", el));
     el.innerHTML = `<div class="skeleton" style="min-height:240px"></div>`;
-    await RENDER[view](el);
+    try {
+      await RENDER[view](el);
+    } catch (err) {
+      console.error(err);
+      el.innerHTML = emptyState({ mood: "saudade", title: "Não consegui buscar as memórias", text: "Parece que a internet caiu ou a nuvem não respondeu. Tente de novo em alguns segundos.",
+        actions: `<button class="btn btn-primary" data-go-retry="${view}">Tentar de novo <span class="arrow" aria-hidden="true">›</span></button>` });
+    }
     if (!first) el.focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: first || REDUCE ? "auto" : "smooth" });
     enter(el);
@@ -393,6 +400,8 @@
       const together = since ? Math.max(0, daysBetween(since, todayISO())) : 0;
       const recent = [...days].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
       const doneDreams = dreams.filter((d) => d.done).length;
+      const onCloud = window.Cloud && Cloud.enabled && Store.backend === "supabase";
+      const pending = onCloud ? await Cloud.pendingLocal() : 0;
 
       el.innerHTML = `
         <section class="hero">
@@ -422,11 +431,21 @@
           </div>
         </section>
 
+        ${pending ? `
+        <section class="cloud-card card card-feature" data-anim>
+          ${M({ mood: "apaixonado", arms: false })}
+          <div><span class="kicker">Só neste aparelho</span>
+            <h2 class="h-card" style="margin-top:8px">${pending} ${pending === 1 ? "memória ainda não foi" : "memórias ainda não foram"} para a nuvem</h2>
+            <p class="small muted" style="margin-top:4px">Envie para que elas apareçam também no celular de quem você ama. Nada é apagado daqui.</p></div>
+          <button class="btn btn-primary" data-act="upload-local">Enviar para a nuvem <span class="arrow" aria-hidden="true">›</span></button>
+        </section>` : ""}
+
         <section class="stats" aria-label="Resumo">
           <div class="stat" data-anim><button data-go="dias"><span class="num" data-count="${days.length}">0</span><span class="label">Dias guardados</span></button></div>
           <div class="stat" data-anim><button data-go="momentos"><span class="num" data-count="${moments.length}">0</span><span class="label">Momentos</span></button></div>
           <div class="stat" data-anim><button data-go="cartinhas"><span class="num" data-count="${letters.length}">0</span><span class="label">Cartinhas</span></button></div>
           <div class="stat" data-anim><button data-go="sonhos"><span class="num"><span data-count="${doneDreams}">0</span><span class="subtle" style="font-size:.5em"> / ${dreams.length}</span></span><span class="label">Sonhos realizados</span></button></div>
+          <p class="storage-status small subtle ${onCloud ? "on" : ""}">${onCloud ? "Salvando na nuvem: os dois veem tudo, em qualquer aparelho." : "Salvando só neste aparelho. Ligue o Supabase para os dois verem tudo."}</p>
         </section>
 
         <section class="section">
@@ -909,14 +928,39 @@
   function initEvents() {
     $("#nav").addEventListener("click", (e) => { const b = e.target.closest(".nav-item"); if (b && b.dataset.view !== current) go(b.dataset.view); });
     addEventListener("resize", () => moveIndicator(true));
-    $("#logout").addEventListener("click", () => { Auth.signOut(); toast("Até logo!", { mood: "saudade" }); showLogin(); });
+    $("#logout").addEventListener("click", async () => {
+      await Auth.signOut();
+      Store.useAdapter(Store.LocalAdapter);
+      toast("Até logo!", { mood: "saudade" });
+      showLogin();
+    });
 
     document.addEventListener("click", async (e) => {
       const t = e.target;
       const goBtn = t.closest("[data-go]");
       if (goBtn && !$("#app").hidden) { if (goBtn.dataset.go !== current) go(goBtn.dataset.go); return; }
 
+      const retry = t.closest("[data-go-retry]");
+      if (retry) return go(retry.dataset.goRetry);
+
       const act = t.closest("[data-act]")?.dataset.act;
+      if (act === "upload-local") return guard(async () => {
+        const b = t.closest("[data-act]");
+        b.disabled = true;
+        b.textContent = "Enviando…";
+        try {
+          const n = await Cloud.uploadLocal();
+          Store.useAdapter(Store.SupabaseAdapter(Cloud.client));
+          toast(`${n} ${n === 1 ? "memória enviada" : "memórias enviadas"} para a nuvem.`, { mood: "apaixonado" });
+          burst(innerWidth / 2, innerHeight / 2, 12);
+          go("inicio");
+        } catch (err) {
+          console.error(err);
+          b.disabled = false;
+          b.innerHTML = `Tentar de novo <span class="arrow" aria-hidden="true">›</span>`;
+          toast("Não consegui enviar. Tente de novo.", { mood: "saudade" });
+        }
+      });
       if (act === "today") {
         const ex = (await Store.list("days")).find((d) => d.date === todayISO());
         return ex ? dayDetail(ex.id) : dayForm();
@@ -1078,7 +1122,7 @@
     initDecor();
     initLogin();
     initEvents();
-    if (Auth.isSignedIn()) showApp(); else showLogin();
+    Auth.isSignedIn().then((ok) => (ok ? showApp() : showLogin())).catch(() => showLogin());
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

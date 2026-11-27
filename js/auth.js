@@ -20,7 +20,18 @@
     return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  const cloud = () => (window.Cloud && Cloud.enabled ? Cloud.client : null);
+
   async function check(email, password) {
+    const c = cloud();
+    if (c) {
+      // Com o Supabase ligado, quem confere a senha é o Supabase Auth.
+      const { error } = await c.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+      if (!error) return true;
+      if (/invalid login credentials/i.test(error.message)) return false;
+      if (/email not confirmed/i.test(error.message)) throw new Error("Esse usuário ainda não foi confirmado no Supabase (marque “Auto Confirm User”).");
+      throw new Error("Não consegui falar com o Supabase. Verifique a internet.");
+    }
     if (!window.crypto || !crypto.subtle) throw new Error("Este navegador não permite a verificação segura. Abra pelo Chrome, Edge ou Firefox.");
     const h = await derive(`${email.trim().toLowerCase()}|${password}`);
     return h === EXPECTED;
@@ -34,7 +45,7 @@
     } catch {}
   }
 
-  function isSignedIn() {
+  function localFlag() {
     try {
       const raw = sessionStorage.getItem(KEY) || localStorage.getItem(KEY);
       if (!raw) return false;
@@ -42,8 +53,19 @@
     } catch { return false; }
   }
 
-  function signOut() {
+  async function isSignedIn() {
+    if (!localFlag()) return false;
+    const c = cloud();
+    if (!c) return true;
+    // Na nuvem, a sessão do Supabase também precisa estar valendo.
+    const { data } = await c.auth.getSession();
+    return !!(data && data.session);
+  }
+
+  async function signOut() {
     try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); } catch {}
+    const c = cloud();
+    if (c) await c.auth.signOut();
   }
 
   window.Auth = { check, signIn, isSignedIn, signOut };

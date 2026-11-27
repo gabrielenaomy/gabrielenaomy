@@ -23,8 +23,8 @@ No celular, também dá para deslizar o dedo para os lados e trocar de seção.
 
 ## Onde os dados ficam hoje
 
-Por enquanto os dados ficam **no navegador de cada aparelho** (localStorage).
-Ou seja, o que for salvo no seu celular não aparece no computador. Isso muda quando ligarmos o Supabase.
+Enquanto `js/config.js` estiver vazio, os dados ficam **no navegador de cada aparelho** (localStorage), e o que for salvo no seu celular não aparece no computador.
+Com o Supabase ligado (veja abaixo), tudo vai para a nuvem e os dois veem as mesmas memórias.
 
 As fotos ainda estão marcadas como "em breve", à espera do Supabase Storage.
 
@@ -41,15 +41,43 @@ A proteção de verdade vem com o Supabase:
 
 Assim, mesmo que alguém veja o código, não consegue ler nenhuma memória sem a senha.
 
-## Próximo passo: conectar o Supabase
+## Conectar o Supabase (passo a passo)
 
-O código já está preparado em `js/store.js` (`SupabaseAdapter`). A interface não precisa mudar. Os passos (que faremos juntos) são:
+O site já está pronto para a nuvem. Faltam só estes passos no painel do Supabase (supabase.com/dashboard → seu projeto).
 
-1. Criar as tabelas `days`, `moments`, `letters`, `dreams` e `settings` (colunas `id`, `data jsonb`, `updated_at`).
-2. Ativar o RLS e as políticas.
-3. Criar um bucket no Storage para as fotos.
-4. Colocar a URL e a chave **anon** do projeto no site (a chave `service_role` nunca vai para o site).
-5. Trocar `Store.useAdapter(Store.SupabaseAdapter(client))`.
+**1. Criar as tabelas.** Menu da esquerda → **SQL Editor** → **New query**. Copie todo o conteúdo de `supabase/schema.sql`, cole e clique em **Run**. A mensagem deve ser "Success. No rows returned".
+
+**2. Fechar o cadastro.** **Authentication** → **Sign In / Providers**. Desligue **Allow new users to sign up** e salve. Isso impede que qualquer outra pessoa crie uma conta no seu projeto.
+
+**3. Criar o usuário de vocês.** **Authentication** → **Users** → **Add user** → **Create new user**. Use o e-mail e a senha do site e marque **Auto Confirm User**.
+
+**4. Copiar as chaves.** **Project Settings** → **API Keys** (a URL também aparece no botão **Connect**, no topo):
+- **Project URL**: algo como `https://abcdxyz.supabase.co`;
+- a chave **publishable** (`sb_publishable_…`) ou, na aba de chaves legadas, a **anon public** (`eyJ…`).
+
+Não copie a **secret** nem a **service_role**.
+
+**5. Colar no site.** Abra `js/config.js` e preencha:
+
+```js
+window.GN_CONFIG = {
+  supabaseUrl: "https://abcdxyz.supabase.co",
+  supabaseAnonKey: "sb_publishable_...",
+};
+```
+
+**6. Entrar e enviar o que já existe.** Abra o site e faça login. Se este aparelho tiver memórias salvas só nele, o Início mostra **Enviar para a nuvem**. Clique uma vez em cada aparelho que tiver memórias.
+
+Para saber se deu certo, veja o fim do resumo no Início: **"Salvando na nuvem"**, com um quadradinho verde.
+
+### Problemas comuns
+- **"E-mail ou senha não conferem"**: o usuário do passo 3 foi criado com outra senha. Em Users, use **Reset password** ou apague e crie de novo.
+- **"Esse usuário ainda não foi confirmado"**: faltou marcar Auto Confirm User. Em Users, abra o usuário e confirme.
+- **"Não consegui buscar as memórias"**: as tabelas não foram criadas (refaça o passo 1) ou a internet caiu.
+
+### Depois disso
+- **Fotos**: o próximo passo é um bucket privado no Supabase Storage.
+- **Login**: com a nuvem ligada, quem confere a senha é o Supabase. O hash em `js/auth.js` só é usado enquanto `js/config.js` estiver vazio.
 
 ## Estrutura
 
@@ -58,7 +86,10 @@ index.html        telas de login e do app
 css/tokens.css    cores, tipografia, espaços, raios, sombras e movimento
 css/app.css       componentes (usa só os tokens)
 js/mascot.js      o mascote Coraçãozinho (SVG com humores)
-js/store.js       camada de dados (localStorage hoje, Supabase amanhã)
+js/config.js      URL e chave pública do Supabase
+js/cloud.js       liga o Supabase e envia os dados deste aparelho
+js/store.js       camada de dados (localStorage ou Supabase)
 js/auth.js        verificação do login
+supabase/schema.sql  tabelas e regras de acesso do banco
 js/app.js         telas, formulários e animações
 ```
