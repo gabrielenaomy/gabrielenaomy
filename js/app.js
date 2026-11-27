@@ -378,7 +378,8 @@
   }
 
   let decorTimer;
-  addEventListener("resize", () => { clearTimeout(decorTimer); decorTimer = setTimeout(initDecor, 250); });
+  const syncTopbar = () => { const t = $(".topbar"); if (t && t.offsetHeight) document.documentElement.style.setProperty("--topbar-h", t.offsetHeight + "px"); };
+  addEventListener("resize", () => { clearTimeout(decorTimer); decorTimer = setTimeout(() => { initDecor(); syncTopbar(); }, 250); });
 
   /* =========================================================
      LOGIN
@@ -487,6 +488,7 @@
     $("#login").hidden = true;
     $("#app").hidden = false;
     $("#brandMascot").innerHTML = M({ mood: "apaixonado", arms: false });
+    requestAnimationFrame(syncTopbar);
     const v = (location.hash || "").replace("#", "");
     go(VIEWS.includes(v) ? v : "inicio", true);
   }
@@ -679,27 +681,48 @@
     /* ---------------- DIAS ---------------- */
     async dias(el) {
       const [days, moments] = await Promise.all([Store.list("days"), Store.list("moments")]);
-      const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date));
+      const asc = tlOrder === "asc";
+      const sorted = [...days].sort((a, b) => (asc ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)));
       const groups = {};
       sorted.forEach((d) => (groups[monthKey(d.date)] = groups[monthKey(d.date)] || []).push(d));
+      const byYear = new Map(); // Map mantém a ordem (objeto ordenaria "2025" antes de "2026")
+      Object.keys(groups).forEach((k) => { const y = k.slice(0, 4); if (!byYear.has(y)) byYear.set(y, []); byYear.get(y).push(k); });
+      const shortMonth = (k) => parseISO(k + "-01").toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
+      const dates = sorted.map((d) => d.date).sort();
 
       el.innerHTML = head({
         kicker: "Linha do tempo", l1: "Nossos dias,", l2: "um por pasta.",
-        text: "Toque numa pasta para abrir o dia. Cada data tem a sua pasta, e os momentos daquele dia ficam guardados dentro dela.",
-        actions: `<button class="btn btn-primary" data-act="new-day">Novo dia <span class="arrow" aria-hidden="true">›</span></button>`,
+        text: "Toque numa pasta para abrir o dia. Use o índice para pular direto para um mês ou para uma data.",
+        actions: `${sorted.length > 1 ? `<div class="choices" role="group" aria-label="Ordem da linha do tempo">
+            <button class="choice" data-tlorder="desc" aria-pressed="${!asc}">Mais recentes</button>
+            <button class="choice" data-tlorder="asc" aria-pressed="${asc}">Mais antigos</button></div>` : ""}
+          <button class="btn btn-primary" data-act="new-day">Novo dia <span class="arrow" aria-hidden="true">›</span></button>`,
       }) + (sorted.length ? `
+        <div class="tl-layout">
+        <aside class="tl-jump" aria-label="Ir para um mês ou data" data-anim>
+          <span class="label tl-jump-title">Ir para</span>
+          <div class="tl-jump-date"><label class="sr-only" for="tlDate">Ir para uma data</label>
+            <input class="input" type="date" id="tlDate" min="${dates[0]}" max="${dates[dates.length - 1]}" title="Ir para uma data" /></div>
+          <div class="tl-years" id="tlYears">
+            ${[...byYear.keys()].map((y) => `<div class="tl-year"><span class="tl-year-n num">${y}</span><div class="tl-months">
+              ${byYear.get(y).map((k) => `<button class="tl-m" data-tljump="${k}" aria-label="${esc(fmtMonth(k))}: ${groups[k].length} ${groups[k].length > 1 ? "dias" : "dia"}"><span>${esc(shortMonth(k))}</span><span class="tl-m-n num">${groups[k].length}</span></button>`).join("")}
+            </div></div>`).join("")}
+          </div>
+        </aside>
         <div class="timeline">
           <div class="thread" aria-hidden="true"><svg preserveAspectRatio="none" viewBox="0 0 3 100"><defs><linearGradient id="thr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EE3463"/><stop offset="1" stop-color="#FF94AD"/></linearGradient></defs><rect width="3" height="100" rx="1.5" fill="url(#thr)"/></svg></div>
           ${Object.keys(groups).map((k) => `
-            <div class="month">
+            <div class="month" id="m-${k}" data-month="${k}">
               <div class="month-label" data-anim><span><span class="kicker">${groups[k].length} ${groups[k].length > 1 ? "dias" : "dia"}</span><span class="h-card" style="margin-top:8px">${esc(fmtMonth(k))}</span></span></div>
-              ${groups[k].map((d) => `<div class="tl-row"><div class="tl-item" data-anim><span class="tl-string" aria-hidden="true"></span><span class="tl-pin" aria-hidden="true">${M({ mood: d.mood || "feliz", arms: false })}</span>${folderCard(d, moments)}</div></div>`).join("")}
+              ${groups[k].map((d) => `<div class="tl-row" data-date="${d.date}"><div class="tl-item" data-anim><span class="tl-string" aria-hidden="true"></span><span class="tl-pin" aria-hidden="true">${M({ mood: d.mood || "feliz", arms: false })}</span>${folderCard(d, moments)}</div></div>`).join("")}
             </div>`).join("")}
+        </div>
         </div>`
       : emptyState({ mood: "apaixonado", title: "Nenhuma pasta ainda", text: "Crie a primeira pasta com a data de hoje ou de um dia especial que vocês não querem esquecer.",
           actions: `<button class="btn btn-primary" data-act="new-day">Criar a primeira pasta <span class="arrow" aria-hidden="true">›</span></button><button class="btn btn-secondary" data-act="examples">Ver com dados de exemplo</button>` }));
 
       if (G && sorted.length && !REDUCE) G.from($(".thread", el), { scaleY: 0, transformOrigin: "50% 0", duration: 1.4, ease: "power3.out" });
+      if (sorted.length) tlSpy(el);
     },
 
     /* ---------------- MOMENTOS ---------------- */
@@ -791,6 +814,65 @@
       });
     },
   };
+
+  /* ---------------- LINHA DO TEMPO: índice "ir para" ---------------- */
+  let tlOrder = "desc";
+  let tlObserver = null;
+
+  /** Altura do que fica grudado no topo (menu + índice no celular), para não esconder o mês. */
+  function stickyOffset() {
+    const top = $(".topbar")?.offsetHeight || 0;
+    const jump = $(".tl-jump");
+    const bar = jump && getComputedStyle(jump).position === "sticky" && innerWidth < 900 ? jump.offsetHeight : 0;
+    return top + bar + 12;
+  }
+
+  function tlScrollTo(target, block = "start") {
+    if (!target) return;
+    const r = target.getBoundingClientRect();
+    const y = block === "center" ? r.top + scrollY - (innerHeight - r.height) / 2 : r.top + scrollY - stickyOffset();
+    window.scrollTo({ top: Math.max(0, y), behavior: REDUCE ? "auto" : "smooth" });
+  }
+
+  function tlSetActive(k) {
+    const box = $("#tlYears");
+    if (!box) return;
+    $$(".tl-m", box).forEach((b) => b.setAttribute("aria-current", String(b.dataset.tljump === k)));
+    const cur = $(`.tl-m[data-tljump="${k}"]`, box);
+    // no celular o índice rola para o lado: mantém o mês atual à vista (sem mexer na página)
+    if (cur && box.scrollWidth > box.clientWidth) {
+      const left = cur.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft - 24;
+      box.scrollTo({ left: Math.max(0, left), behavior: REDUCE ? "auto" : "smooth" });
+    }
+  }
+
+  /** Marca no índice o mês que está na tela. */
+  function tlSpy(el) {
+    if (tlObserver) tlObserver.disconnect();
+    const months = $$(".month", el);
+    if (!months.length) return;
+    tlSetActive(months[0].dataset.month);
+    tlObserver = new IntersectionObserver((ents) => {
+      const vis = ents.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (vis) tlSetActive(vis.target.dataset.month);
+    }, { rootMargin: "-25% 0px -65% 0px" });
+    months.forEach((m) => tlObserver.observe(m));
+  }
+
+  /** Vai para a pasta da data escolhida, ou para a mais perto dela. */
+  function tlJumpDate(iso) {
+    const rows = $$(".tl-row[data-date]");
+    if (!rows.length || !iso) return;
+    const t = parseISO(iso).getTime();
+    let best = rows[0], diff = Infinity;
+    rows.forEach((r) => { const d = Math.abs(parseISO(r.dataset.date).getTime() - t); if (d < diff) { diff = d; best = r; } });
+    if (best.dataset.date !== iso) toast(`Não tem pasta em ${fmtShort(iso)}. Mostrei a mais perto: ${fmtShort(best.dataset.date)}.`, { mood: "rindo" });
+    const item = $(".tl-item", best);
+    if (G) G.set(item, { clearProps: "transform,opacity" }); // garante que aparece mesmo se ainda não "entrou" com o scroll
+    tlScrollTo(best, "center");
+    const body = $(".folder-body", best);
+    if (body) { body.classList.remove("pulse"); void body.offsetWidth; body.classList.add("pulse"); }
+  }
 
   /* ---------------- CALENDÁRIO ---------------- */
   const WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -1402,6 +1484,16 @@
       const goBtn = t.closest("[data-go]");
       if (goBtn && !$("#app").hidden) { if (goBtn.dataset.go !== current) go(goBtn.dataset.go); return; }
 
+      const tj = t.closest("[data-tljump]");
+      if (tj) {
+        const sec = $(`#m-${tj.dataset.tljump}`);
+        $$(".tl-item", sec).forEach((i) => G && G.set(i, { clearProps: "transform,opacity" }));
+        tlSetActive(tj.dataset.tljump);
+        return tlScrollTo(sec);
+      }
+      const to = t.closest("[data-tlorder]");
+      if (to) { if (to.dataset.tlorder !== tlOrder) { tlOrder = to.dataset.tlorder; go("dias"); } return; }
+
       if (t.closest("#calTitleBtn")) return calPickerToggle();
       const cm = t.closest("[data-cal-month]");
       if (cm) { calPickerToggle(false); return calGoTo(cm.dataset.calMonth); }
@@ -1553,6 +1645,7 @@
     // seletor do calendário: ano e "ir direto para um dia"
     document.addEventListener("change", (e) => {
       if (e.target.id === "calYear") return calGoTo(`${e.target.value}-${calMonth.slice(5, 7)}`);
+      if (e.target.id === "tlDate" && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) return tlJumpDate(e.target.value);
       if (e.target.id === "calJump" && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
         const v = e.target.value;
         e.target.value = "";
