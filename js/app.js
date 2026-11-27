@@ -22,7 +22,8 @@
     conquista: { label: "Conquista", mood: "feliz" },
     simples: { label: "Coisa simples", mood: "tranquilo" },
   };
-  const VIEWS = ["inicio", "dias", "momentos", "cartinhas", "sonhos"];
+  const VIEWS = ["inicio", "dias", "momentos", "cartinhas", "sonhos", "ideias"];
+  let ideasSort = "tema";
 
   const pad = (n) => String(n).padStart(2, "0");
   const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -570,6 +571,55 @@
     },
   };
 
+  /* ---------------- IDEIAS (o que falta no site) ---------------- */
+  RENDER.ideias = async function (el) {
+    const votes = (await Store.getSettings()).votes || {};
+    const groups = window.IDEAS || [];
+    const all = groups.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group })));
+    const vcount = (id) => (votes[id] || []).length;
+    const both = all.filter((i) => vcount(i.id) === 2).length;
+    const local = all.filter((i) => i.needs === "site").length;
+
+    const row = (i, n) => {
+      const v = votes[i.id] || [];
+      return `<li class="idea" data-anim>
+        <span class="idea-n num" aria-hidden="true">${pad(n)}</span>
+        <div class="idea-body">
+          <h3 class="h-card">${esc(i.title)}</h3>
+          <p>${esc(i.why)}</p>
+          <span class="idea-needs ${i.needs}">${i.needs === "supabase" ? "Depois do Supabase" : "Dá para fazer já"}${ideasSort === "votos" ? ` · ${esc(i.group)}` : ""}</span>
+        </div>
+        <div class="idea-votes" role="group" aria-label="Quem quer: ${esc(i.title)}">
+          ${["gabriel", "naomy"].map((p) => `<button class="choice vote" data-vote="${i.id}" data-who="${p}" aria-pressed="${v.includes(p)}">${v.includes(p) ? M({ mood: "apaixonado", arms: false }) : ""}${p === "gabriel" ? "Gabriel" : "Naomy"} quer</button>`).join("")}
+        </div>
+      </li>`;
+    };
+
+    let n = 0;
+    const body = ideasSort === "votos"
+      ? `<ol class="idea-list">${[...all].sort((a, b) => vcount(b.id) - vcount(a.id)).map((i) => row(i, ++n)).join("")}</ol>`
+      : groups.map((g) => `
+        <section class="idea-group">
+          <div class="idea-group-head" data-anim><span class="kicker">${g.items.length} ideias</span><h2 class="h-page">${esc(g.group)}</h2><p class="muted">${esc(g.intro)}</p></div>
+          <ol class="idea-list">${g.items.map((i) => row(i, ++n)).join("")}</ol>
+        </section>`).join("");
+
+    el.innerHTML = head({
+      kicker: "Próximos capítulos", l1: "O que ainda falta", l2: "no nosso cantinho.",
+      text: "Pensei no site do jeito que a Naomy usaria. Marquem o que vocês querem e o que os dois quiserem vem primeiro.",
+    }) + `
+      <div class="idea-summary" data-anim>
+        <div><span class="num" data-count="${all.length}">0</span><span class="label">Ideias</span></div>
+        <div><span class="num" data-count="${both}">0</span><span class="label">Os dois querem</span></div>
+        <div><span class="num" data-count="${local}">0</span><span class="label">Dá para fazer já</span></div>
+        <div class="filters" role="group" aria-label="Ordenar ideias" style="margin:0;margin-left:auto">
+          <button class="choice" data-isort="tema" aria-pressed="${ideasSort === "tema"}">Por tema</button>
+          <button class="choice" data-isort="votos" aria-pressed="${ideasSort === "votos"}">Mais desejadas</button>
+        </div>
+      </div>
+      ${body}`;
+  };
+
   function momentCard(m, days) {
     const day = m.dayId && days.find((d) => d.id === m.dayId);
     const cat = CATS[m.category] || CATS.simples;
@@ -918,6 +968,33 @@
         return go("momentos");
       }
 
+      const is = t.closest("[data-isort]");
+      if (is) { ideasSort = is.dataset.isort; return go("ideias"); }
+      const vote = t.closest("[data-vote]");
+      if (vote) {
+        const s = await Store.getSettings();
+        const votes = { ...(s.votes || {}) };
+        const who = vote.dataset.who, id = vote.dataset.vote;
+        const cur = new Set(votes[id] || []);
+        const on = !cur.has(who);
+        on ? cur.add(who) : cur.delete(who);
+        votes[id] = [...cur];
+        await Store.saveSettings({ votes });
+        savedPing();
+        if (on) {
+          const r = vote.getBoundingClientRect();
+          burst(r.left + r.width / 2, r.top + r.height / 2, cur.size === 2 ? 12 : 6);
+          if (cur.size === 2) toast("Os dois querem! Essa vai para o topo.", { mood: "apaixonado" });
+        }
+        // atualiza no lugar, sem redesenhar a página
+        vote.setAttribute("aria-pressed", String(on));
+        vote.innerHTML = (on ? M({ mood: "apaixonado", arms: false }) : "") + (who === "gabriel" ? "Gabriel" : "Naomy") + " quer";
+        if (G && !REDUCE) G.fromTo(vote, { scale: 0.9 }, { scale: 1, duration: 0.6, ease: "elastic.out(1, 0.6)" });
+        const bothEl = $$(".idea-summary [data-count]")[1];
+        if (bothEl) countUp(bothEl, Object.values(votes).filter((v) => v.length === 2).length, 0.6);
+        return;
+      }
+
       const env = t.closest("[data-letter]");
       if (env) return openLetter(env, env.dataset.letter);
 
@@ -970,7 +1047,7 @@
         go(VIEWS[(i + (e.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length]);
       } else if (e.key.toLowerCase() === "n") {
         e.preventDefault();
-        ({ inicio: dayForm, dias: dayForm, momentos: () => momentForm(), cartinhas: letterForm, sonhos: () => $("#dreamInput")?.focus() })[current]();
+        ({ inicio: dayForm, dias: dayForm, momentos: () => momentForm(), cartinhas: letterForm, sonhos: () => $("#dreamInput")?.focus(), ideias: () => {} })[current]();
       }
     });
 

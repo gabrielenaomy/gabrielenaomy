@@ -16,6 +16,7 @@ Dê dois cliques em `index.html`. Não precisa instalar nada.
 | Momentos | Coleção com categorias e favoritos. Cada momento pode ficar dentro da pasta de um dia. |
 | Cartinhas | Envelopes que se abrem com animação. |
 | Sonhos | Lista de coisas para viver juntos, com progresso. |
+| Ideias | O que ainda falta no site (lista em `js/ideas.js`). Cada um marca o que quer, e o que os dois quiserem sobe para o topo. |
 
 Atalhos de teclado: `←` `→` trocam de seção, `N` cria um item novo na seção aberta e `Esc` fecha janelas.
 No celular, também dá para deslizar o dedo para os lados e trocar de seção.
