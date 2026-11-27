@@ -33,7 +33,7 @@ window.IDEAS = [
     items: [
       { id: "datas", title: "Datas especiais com contagem regressiva", why: "Aniversário de namoro, aniversários, mesversário, a próxima viagem: quanto falta para cada um.", needs: "site" },
       { id: "neste-dia", title: "“Neste dia, um ano atrás”", why: "Entrar e ver o que a gente estava fazendo nesse mesmo dia no ano passado.", needs: "site" },
-      { id: "calendario", title: "Calendário de coraçõezinhos", why: "Ver o mês inteiro numa grade, com um coraçãozinho em cada dia que a gente registrou.", needs: "site" },
+      { id: "calendario", title: "Calendário de coraçõezinhos", why: "Ver o mês inteiro numa grade, com um coraçãozinho em cada dia que a gente registrou.", needs: "feito" },
       { id: "marcos", title: "Marcos da nossa história", why: "Primeiro encontro, primeiro beijo, o pedido de namoro: em destaque na linha do tempo.", needs: "site" },
     ],
   },

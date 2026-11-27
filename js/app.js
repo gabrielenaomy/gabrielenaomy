@@ -22,7 +22,8 @@
     conquista: { label: "Conquista", mood: "feliz" },
     simples: { label: "Coisa simples", mood: "tranquilo" },
   };
-  const VIEWS = ["inicio", "dias", "momentos", "cartinhas", "sonhos", "ideias"];
+  const VIEWS = ["inicio", "dias", "calendario", "momentos", "cartinhas", "sonhos", "ideias"];
+  let calMonth = null; // "AAAA-MM"
   let ideasSort = "tema";
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -32,7 +33,7 @@
   const fmtShort = (s) => s ? parseISO(s).toLocaleDateString("pt-BR", { day: "numeric", month: "short" }).replace(".", "") : "";
   const fmtWeekday = (s) => s ? parseISO(s).toLocaleDateString("pt-BR", { weekday: "long" }) : "";
   const monthKey = (s) => String(s).slice(0, 7);
-  const fmtMonth = (k) => parseISO(k + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const fmtMonth = (k) => { const s = parseISO(k + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
   const daysBetween = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 864e5);
   const isTyping = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
@@ -590,6 +591,203 @@
     },
   };
 
+  /* ---------------- CALENDÁRIO ---------------- */
+  const WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+  async function calendarIndex() {
+    const [days, moments, letters] = await Promise.all([Store.list("days"), Store.list("moments"), Store.list("letters")]);
+    const map = {};
+    const at = (d) => (map[d] = map[d] || { day: null, moments: [], letters: [] });
+    days.forEach((d) => d.date && (at(d.date).day = d));
+    moments.forEach((m) => m.date && at(m.date).moments.push(m));
+    letters.forEach((l) => l.date && at(l.date).letters.push(l));
+    return map;
+  }
+  const calCount = (e) => (e ? (e.day ? 1 : 0) + e.moments.length + e.letters.length : 0);
+  const calMood = (e) => e.day?.mood || (e.moments[0] && (CATS[e.moments[0].category] || CATS.simples).mood) || "apaixonado";
+
+  function calGridHTML(month, map) {
+    const [y, m] = month.split("-").map(Number);
+    const first = new Date(y, m - 1, 1).getDay();
+    const total = new Date(y, m, 0).getDate();
+    const today = todayISO();
+    let cells = "";
+    for (let i = 0; i < first; i++) cells += `<span class="cal-cell blank" aria-hidden="true"></span>`;
+    for (let d = 1; d <= total; d++) {
+      const iso = `${month}-${pad(d)}`;
+      const e = map[iso];
+      const n = calCount(e);
+      const lv = n === 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : 3;
+      const parts = [];
+      if (e?.day) parts.push(`pasta “${e.day.title}”`);
+      if (e?.moments.length) parts.push(`${e.moments.length} momento${e.moments.length > 1 ? "s" : ""}`);
+      if (e?.letters.length) parts.push(`${e.letters.length} cartinha${e.letters.length > 1 ? "s" : ""}`);
+      const label = `${fmtLong(iso)}: ${parts.length ? parts.join(", ") : "nada registrado ainda"}`;
+      cells += `<button class="cal-cell lv${lv} ${iso === today ? "today" : ""}" data-cal-date="${iso}" aria-label="${esc(label)}">
+        <span class="cal-num num">${d}</span>
+        ${n ? `<span class="cal-mood" aria-hidden="true">${M({ mood: calMood(e), arms: false, soft: lv === 1 })}</span>` : ""}
+        ${n > 1 ? `<span class="cal-count num" aria-hidden="true">${n}</span>` : ""}
+      </button>`;
+    }
+    return cells;
+  }
+
+  function calMonthStats(month, map) {
+    const keys = Object.keys(map).filter((k) => k.startsWith(month + "-"));
+    return { active: keys.filter((k) => calCount(map[k]) > 0).length, total: new Date(...month.split("-").map(Number), 0).getDate() };
+  }
+
+  RENDER.calendario = async function (el) {
+    calMonth = calMonth || monthKey(todayISO());
+    const map = await calendarIndex();
+    const st = calMonthStats(calMonth, map);
+    el.innerHTML = head({
+      kicker: "Calendário", l1: "Os dias que", l2: "ficaram coloridos.",
+      text: "Cada dia com uma pasta, um momento ou uma cartinha ganha cor. Quanto mais coisa no dia, mais forte a cor. Toque num dia vazio para criar a pasta dele.",
+    }) + `
+      <div class="cal-layout">
+        <aside class="cal-side" data-anim>
+          <span class="label">Neste mês</span>
+          <div class="cal-stat"><span class="num" id="calActive" data-count="${st.active}">0</span><span class="subtle num" id="calTotal"> / ${st.total}</span></div>
+          <p class="small muted">dias com alguma lembrança</p>
+          <div class="cal-legend" aria-label="Legenda">
+            <span><i class="sw lv0"></i>Nada ainda</span>
+            <span><i class="sw lv1"></i>1 lembrança</span>
+            <span><i class="sw lv2"></i>2 lembranças</span>
+            <span><i class="sw lv3"></i>3 ou mais</span>
+          </div>
+        </aside>
+        <div class="cal" data-anim>
+          <div class="cal-head">
+            <button class="icon-btn" data-cal-nav="-1" aria-label="Mês anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+            <div class="cal-title">
+              <button class="cal-title-btn" id="calTitleBtn" aria-expanded="false" aria-controls="calPicker" aria-label="Escolher mês, ano ou data">
+                <span class="line-mask"><span class="h-page" id="calTitle">${esc(fmtMonth(calMonth))}</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <button class="icon-btn" data-cal-nav="1" aria-label="Próximo mês"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+            <button class="btn btn-secondary cal-today" data-cal-nav="0">Hoje</button>
+          </div>
+          <div class="cal-picker" id="calPicker" hidden>
+            <div class="cal-picker-row">
+              <div class="field"><label class="label" for="calYear">Ano</label><select class="input select" id="calYear">${calYears(map).map((y) => `<option value="${y}">${y}</option>`).join("")}</select></div>
+              <div class="field"><label class="label" for="calJump">Ir direto para um dia</label><input class="input" type="date" id="calJump" /></div>
+            </div>
+            <span class="label" id="calMonthsLbl">Mês</span>
+            <div class="cal-months" role="group" aria-labelledby="calMonthsLbl" id="calMonths"></div>
+          </div>
+          <div class="cal-week" aria-hidden="true">${WEEK.map((w) => `<span>${w}</span>`).join("")}</div>
+          <div class="cal-grid" id="calGrid">${calGridHTML(calMonth, map)}</div>
+        </div>
+      </div>`;
+    calPickerSync(map);
+    if (G && !REDUCE) G.from($$(".cal-cell:not(.blank)", el), { scale: 0.6, opacity: 0, duration: 0.6, stagger: { each: 0.012, from: "start" }, ease: "back.out(2)", delay: 0.15, clearProps: "transform,opacity" });
+  };
+
+  /* anos oferecidos: do registro mais antigo (ou 5 anos atrás) até 5 anos à frente */
+  function calYears(map) {
+    const now = new Date().getFullYear();
+    const dataYears = Object.keys(map).map((k) => Number(k.slice(0, 4))).filter(Boolean);
+    const from = Math.min(now - 5, ...dataYears, Number(calMonth.slice(0, 4)));
+    const to = Math.max(now + 5, ...dataYears, Number(calMonth.slice(0, 4)));
+    const ys = [];
+    for (let y = to; y >= from; y--) ys.push(y);
+    return ys;
+  }
+
+  /* deixa o seletor (ano, meses, data) igual ao mês mostrado */
+  function calPickerSync(map) {
+    const year = calMonth.slice(0, 4);
+    const ysel = $("#calYear");
+    if (!ysel) return;
+    if (![...ysel.options].some((o) => o.value === year)) ysel.insertAdjacentHTML("afterbegin", `<option value="${year}">${year}</option>`);
+    ysel.value = year;
+    const names = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""));
+    $("#calMonths").innerHTML = names.map((n, i) => {
+      const k = `${year}-${pad(i + 1)}`;
+      const has = Object.keys(map).some((d) => d.startsWith(k + "-") && calCount(map[d]) > 0);
+      return `<button class="choice cal-month ${has ? "has" : ""}" data-cal-month="${k}" aria-pressed="${k === calMonth}" aria-label="${esc(fmtMonth(k))}${has ? ", tem lembranças" : ""}">${n}</button>`;
+    }).join("");
+  }
+
+  function calPickerToggle(open) {
+    const p = $("#calPicker"), b = $("#calTitleBtn");
+    if (!p) return;
+    const willOpen = open ?? p.hidden;
+    if (willOpen === !p.hidden) return;
+    p.hidden = !willOpen;
+    b.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen) {
+      if (G && !REDUCE) G.fromTo(p, { y: -12, opacity: 0, scale: 0.97 }, { y: 0, opacity: 1, scale: 1, duration: 0.6, ease: "elastic.out(1, 0.8)", clearProps: "transform,opacity" });
+      setTimeout(() => $(`#calMonths [aria-pressed="true"]`)?.focus(), 30);
+    }
+  }
+
+  async function calShift(dir) {
+    const [y, m] = calMonth.split("-").map(Number);
+    const target = dir === 0 ? monthKey(todayISO()) : (() => { const d = new Date(y, m - 1 + dir, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; })();
+    return calGoTo(target, dir === 0 ? todayISO() : null);
+  }
+
+  async function calGoTo(target, focusDate = null) {
+    const map = await calendarIndex();
+    const grid = $("#calGrid"), title = $("#calTitle");
+    if (!grid) return;
+    const highlight = () => {
+      if (!focusDate) return;
+      const c = $(`[data-cal-date="${focusDate}"]`);
+      if (!c) return;
+      c.focus({ preventScroll: true });
+      c.classList.remove("pulse"); void c.offsetWidth; c.classList.add("pulse");
+      c.scrollIntoView({ block: "nearest", behavior: REDUCE ? "auto" : "smooth" });
+    };
+    if (target === calMonth) { calPickerSync(map); return highlight(); }
+    const back = target < calMonth;
+    calMonth = target;
+    const st = calMonthStats(calMonth, map);
+    const swap = () => {
+      grid.innerHTML = calGridHTML(calMonth, map);
+      title.textContent = fmtMonth(calMonth);
+      $("#calTotal").textContent = ` / ${st.total}`;
+      countUp($("#calActive"), st.active, 0.6);
+      calPickerSync(map);
+      highlight();
+    };
+    if (!G || REDUCE) return swap();
+    const sx = back ? 40 : -40;
+    G.killTweensOf([grid, title]);
+    let swapped = false;
+    G.to([grid, title], { x: sx, opacity: 0, duration: 0.18, ease: "power3.in", onComplete: () => {
+      if (swapped) return;
+      swapped = true;
+      swap();
+      G.fromTo(grid, { x: -sx, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "elastic.out(1, 0.8)", clearProps: "transform,opacity" });
+      G.fromTo(title, { yPercent: 110, x: 0, opacity: 1 }, { yPercent: 0, duration: 0.5, ease: "power4.out", clearProps: "transform,opacity" });
+    } });
+    // segurança: se a animação não rodar, troca o mês mesmo assim
+    setTimeout(() => { if (!swapped) { swapped = true; G.killTweensOf([grid, title]); G.set([grid, title], { clearProps: "all" }); swap(); } }, 500);
+  }
+
+  async function calOpen(iso) {
+    const map = await calendarIndex();
+    const e = map[iso];
+    if (e?.day) return dayDetail(e.day.id);
+    if (!calCount(e)) return dayForm(null, iso);
+    openModal({
+      label: fmtLong(iso),
+      html: `<div class="modal-head"><div><span class="kicker">${esc(fmtWeekday(iso))}</span><h2 class="h-page">${esc(fmtLong(iso))}</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <p class="muted">Esse dia ainda não tem pasta, mas já tem lembranças:</p>
+        <div class="sub-list">
+          ${e.moments.map((m) => `<div class="sub-item">${M({ mood: (CATS[m.category] || CATS.simples).mood, arms: false })}<div><strong style="color:var(--text)">${esc(m.title)}</strong><div class="small subtle">Momento · ${esc((CATS[m.category] || CATS.simples).label)}</div></div></div>`).join("")}
+          ${e.letters.map((l) => `<div class="sub-item">${M({ mood: "apaixonado", arms: false })}<div><strong style="color:var(--text)">${esc(l.title)}</strong><div class="small subtle">Cartinha de ${esc(AUTHORS[l.from])}</div></div></div>`).join("")}
+        </div>
+        <div class="modal-foot"><button class="btn btn-secondary" data-close>Fechar</button><button class="btn btn-primary" id="calNewDay">Criar a pasta deste dia <span class="arrow" aria-hidden="true">›</span></button></div>`,
+      onMount(box, api) { $("#calNewDay", box).addEventListener("click", () => { api.close(); setTimeout(() => dayForm(null, iso), 280); }); },
+    });
+  }
+
   /* ---------------- IDEIAS (o que falta no site) ---------------- */
   RENDER.ideias = async function (el) {
     const votes = (await Store.getSettings()).votes || {};
@@ -606,7 +804,7 @@
         <div class="idea-body">
           <h3 class="h-card">${esc(i.title)}</h3>
           <p>${esc(i.why)}</p>
-          <span class="idea-needs ${i.needs}">${i.needs === "supabase" ? "Depois do Supabase" : "Dá para fazer já"}${ideasSort === "votos" ? ` · ${esc(i.group)}` : ""}</span>
+          <span class="idea-needs ${i.needs}">${i.needs === "feito" ? "Já está no site" : i.needs === "supabase" ? "Depois do Supabase" : "Dá para fazer já"}${ideasSort === "votos" ? ` · ${esc(i.group)}` : ""}</span>
         </div>
         <div class="idea-votes" role="group" aria-label="Quem quer: ${esc(i.title)}">
           ${["gabriel", "naomy"].map((p) => `<button class="choice vote" data-vote="${i.id}" data-who="${p}" aria-pressed="${v.includes(p)}">${v.includes(p) ? M({ mood: "apaixonado", arms: false }) : ""}${p === "gabriel" ? "Gabriel" : "Naomy"} quer</button>`).join("")}
@@ -761,7 +959,7 @@
             savedPing();
             toast(existing ? "Dia atualizado." : "Pasta criada. Que dia bom!", { mood: row.mood });
             if (!existing) burst(innerWidth / 2, innerHeight / 2);
-            await go(current === "inicio" ? "inicio" : "dias");
+            await go(["inicio", "calendario"].includes(current) ? current : "dias");
           });
         });
       },
@@ -855,7 +1053,7 @@
             api.close();
             savedPing();
             toast(existing ? "Momento atualizado." : "Momento guardado.", { mood: "apaixonado" });
-            go(current === "inicio" ? "inicio" : current === "dias" ? "dias" : "momentos");
+            go(["inicio", "dias", "calendario"].includes(current) ? current : "momentos");
           });
         });
       },
@@ -939,6 +1137,15 @@
       const t = e.target;
       const goBtn = t.closest("[data-go]");
       if (goBtn && !$("#app").hidden) { if (goBtn.dataset.go !== current) go(goBtn.dataset.go); return; }
+
+      if (t.closest("#calTitleBtn")) return calPickerToggle();
+      const cm = t.closest("[data-cal-month]");
+      if (cm) { calPickerToggle(false); return calGoTo(cm.dataset.calMonth); }
+      if (!t.closest("#calPicker")) calPickerToggle(false);
+      const cn = t.closest("[data-cal-nav]");
+      if (cn) return calShift(Number(cn.dataset.calNav));
+      const cd = t.closest("[data-cal-date]");
+      if (cd) return calOpen(cd.dataset.calDate);
 
       const retry = t.closest("[data-go-retry]");
       if (retry) return go(retry.dataset.goRetry);
@@ -1063,6 +1270,17 @@
       }
     });
 
+    // seletor do calendário: ano e "ir direto para um dia"
+    document.addEventListener("change", (e) => {
+      if (e.target.id === "calYear") return calGoTo(`${e.target.value}-${calMonth.slice(5, 7)}`);
+      if (e.target.id === "calJump" && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+        const v = e.target.value;
+        e.target.value = "";
+        calPickerToggle(false);
+        calGoTo(monthKey(v), v);
+      }
+    });
+
     // edição no lugar dos sonhos
     document.addEventListener("keydown", (e) => {
       const ed = e.target.closest && e.target.closest("[data-edit-dream]");
@@ -1085,13 +1303,15 @@
     // atalhos de teclado
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && modalStack.length) { modalStack[modalStack.length - 1].close(); return; }
+      if (e.key === "Escape" && $("#calPicker") && !$("#calPicker").hidden) { calPickerToggle(false); $("#calTitleBtn").focus(); return; }
       if ($("#app").hidden || modalStack.length || isTyping(document.activeElement) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.activeElement && document.activeElement.closest("#calPicker")) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         const i = VIEWS.indexOf(current);
         go(VIEWS[(i + (e.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length]);
       } else if (e.key.toLowerCase() === "n") {
         e.preventDefault();
-        ({ inicio: dayForm, dias: dayForm, momentos: () => momentForm(), cartinhas: letterForm, sonhos: () => $("#dreamInput")?.focus(), ideias: () => {} })[current]();
+        ({ inicio: () => dayForm(), dias: () => dayForm(), calendario: () => dayForm(), momentos: () => momentForm(), cartinhas: letterForm, sonhos: () => $("#dreamInput")?.focus(), ideias: () => {} })[current]();
       }
     });
 

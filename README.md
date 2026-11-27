@@ -13,6 +13,7 @@ Dê dois cliques em `index.html`. Não precisa instalar nada.
 | Login | E-mail e senha fixos. O mascote tapa os olhos quando você digita a senha. |
 | Início | Contador de dias juntos, resumo e as últimas pastas. |
 | Nossos dias | Uma pasta por data, numa linha do tempo ligada por um fio vermelho. Dentro de cada pasta ficam o texto, o humor do dia e os momentos daquele dia. |
+| Calendário | O mês em grade. Dias com pasta, momento ou cartinha ficam coloridos, com cor mais forte quanto mais coisa no dia. Tocar num dia vazio cria a pasta dele. |
 | Momentos | Coleção com categorias e favoritos. Cada momento pode ficar dentro da pasta de um dia. |
 | Cartinhas | Envelopes que se abrem com animação. |
 | Sonhos | Lista de coisas para viver juntos, com progresso. |
