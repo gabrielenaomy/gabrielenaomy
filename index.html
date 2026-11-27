@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#FFF7F8" />
+  <title>Gabriel & Naomy</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 110'%3E%3Cpath d='M60 100 C 22 76, 6 54, 13 35 C 20 16, 47 13, 60 32 C 73 13, 100 16, 107 35 C 114 54, 98 76, 60 100 Z' fill='%23EE3463'/%3E%3Ccircle cx='46' cy='52' r='8' fill='white'/%3E%3Ccircle cx='74' cy='52' r='8' fill='white'/%3E%3Ccircle cx='46' cy='54' r='4' fill='%232A0A14'/%3E%3Ccircle cx='74' cy='54' r='4' fill='%232A0A14'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <div class="decor" id="decor" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <!-- ===================== LOGIN ===================== -->
+  <main class="login" id="login" hidden>
+    <div class="login-stage">
+      <div class="outline-word" aria-hidden="true">nós</div>
+      <div class="login-mascot-wrap">
+        <div class="speech" id="speech" role="status" aria-live="polite">Oi! Só vocês dois entram aqui.</div>
+        <div class="login-mascot-float">
+          <div id="loginMascot"></div>
+        </div>
+        <div class="floor-shadow" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <div class="login-panel">
+      <div class="card card-feature">
+        <span class="kicker">Gabriel · Naomy</span>
+        <h1 class="h-page" style="margin-top:16px">
+          <span class="line-mask"><span>Nosso cantinho,</span></span>
+          <span class="line-mask"><span class="dim">só nosso.</span></span>
+        </h1>
+        <form class="login-form" id="loginForm" novalidate>
+          <div class="field">
+            <label class="label" for="email">E-mail</label>
+            <input class="input" id="email" name="email" type="email" autocomplete="username" inputmode="email" required />
+          </div>
+          <div class="field">
+            <label class="label" for="password">Senha</label>
+            <div class="pass-wrap">
+              <input class="input" id="password" name="password" type="password" autocomplete="current-password" required />
+              <button class="pass-toggle" type="button" id="passToggle" aria-label="Mostrar senha" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <p class="field-error" id="loginError" aria-live="assertive"></p>
+          </div>
+          <div class="remember">
+            <button type="button" class="switch" role="switch" aria-checked="true" id="remember" aria-labelledby="rememberLbl"></button>
+            <span id="rememberLbl">Lembrar neste aparelho por 30 dias</span>
+          </div>
+          <button class="btn btn-primary" type="submit" id="loginBtn" style="justify-self:start">Entrar <span class="arrow" aria-hidden="true">›</span></button>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===================== APP ===================== -->
+  <div class="app" id="app" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button class="brand" data-go="inicio" aria-label="Ir para o início">
+          <span id="brandMascot"></span>
+          <span class="brand-name">Gabriel <em>&amp;</em> Naomy</span>
+        </button>
+        <nav class="nav" id="nav" aria-label="Seções">
+          <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
+          <button class="nav-item" data-view="inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Início</span></button>
+          <button class="nav-item" data-view="dias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Nossos dias</span></button>
+          <button class="nav-item" data-view="momentos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg><span>Momentos</span></button>
+          <button class="nav-item" data-view="cartinhas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>Cartinhas</span></button>
+          <button class="nav-item" data-view="sonhos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15.5A8 8 0 0 1 8.5 4a8 8 0 1 0 11.5 11.5Z"/></svg><span>Sonhos</span></button>
+        </nav>
+        <div class="top-actions">
+          <span class="saved" id="saved" aria-live="polite">Salvo ✓</span>
+          <button class="icon-btn" id="logout" aria-label="Sair">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="view" id="view" tabindex="-1"></main>
+    <div class="stroller" aria-hidden="true" id="stroller"></div>
+  </div>
+
+  <div id="modalHost"></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script src="js/mascot.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+.claude/
+.env
+.env.*
+node_modules/
+.DS_Store
+Thumbs.db
+prompt-universal.md

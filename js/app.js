@@ -1,0 +1,1007 @@
+/* =========================================================
+   Gabriel & Naomy — aplicação
+   ========================================================= */
+(function () {
+  "use strict";
+
+  /* ---------- utilidades ---------- */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const G = window.gsap || null;
+  const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const FINE = matchMedia("(pointer: fine)").matches;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const M = (o) => Mascot.svg(o);
+
+  const AUTHORS = { gabriel: "Gabriel", naomy: "Naomy", nos: "Nós dois" };
+  const CATS = {
+    primeira: { label: "Primeira vez", mood: "apaixonado" },
+    romantico: { label: "Romântico", mood: "apaixonado" },
+    viagem: { label: "Viagem", mood: "feliz" },
+    engracado: { label: "Engraçado", mood: "rindo" },
+    conquista: { label: "Conquista", mood: "feliz" },
+    simples: { label: "Coisa simples", mood: "tranquilo" },
+  };
+  const VIEWS = ["inicio", "dias", "momentos", "cartinhas", "sonhos"];
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const parseISO = (s) => { const [y, m, d] = String(s).split("-").map(Number); return new Date(y, (m || 1) - 1, d || 1); };
+  const fmtLong = (s) => s ? parseISO(s).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" }) : "";
+  const fmtShort = (s) => s ? parseISO(s).toLocaleDateString("pt-BR", { day: "numeric", month: "short" }).replace(".", "") : "";
+  const fmtWeekday = (s) => s ? parseISO(s).toLocaleDateString("pt-BR", { weekday: "long" }) : "";
+  const monthKey = (s) => String(s).slice(0, 7);
+  const fmtMonth = (k) => parseISO(k + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const daysBetween = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 864e5);
+  const isTyping = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
+  let busy = false;
+  async function guard(fn) {
+    if (busy) return;
+    busy = true;
+    const t = setTimeout(() => (busy = false), 1500);
+    try { await fn(); } finally { clearTimeout(t); busy = false; }
+  }
+
+  /* ---------- feedback ---------- */
+  let savedTimer;
+  function savedPing() {
+    const s = $("#saved");
+    s.classList.add("show");
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => s.classList.remove("show"), 1600);
+  }
+
+  function toast(msg, opts = {}) {
+    const host = $("#toasts");
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.innerHTML = `${M({ mood: opts.mood || "feliz", arms: false })}<span>${esc(msg)}</span>${opts.action ? `<button type="button">${esc(opts.action.label)}</button>` : ""}`;
+    host.appendChild(el);
+    const close = () => {
+      if (!el.isConnected) return;
+      if (G) { G.to(el, { y: 20, opacity: 0, duration: 0.3, ease: "power3.in", onComplete: () => el.remove() }); setTimeout(() => el.remove(), 450); }
+      else el.remove();
+    };
+    if (opts.action) el.querySelector("button").addEventListener("click", () => { opts.action.fn(); close(); });
+    if (G) G.from(el, { y: 30, opacity: 0, scale: 0.94, duration: 0.6, ease: "elastic.out(1, 0.8)" });
+    setTimeout(close, opts.action ? 5000 : 2600);
+  }
+
+  function burst(x, y, n = 9) {
+    if (!G || REDUCE) return;
+    const moods = ["apaixonado", "feliz", "rindo"];
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement("div");
+      b.className = "burst";
+      b.innerHTML = M({ mood: moods[i % 3], arms: false, soft: i % 2 === 0 });
+      b.style.left = x - 13 + "px";
+      b.style.top = y - 13 + "px";
+      document.body.appendChild(b);
+      const a = (Math.PI * 2 * i) / n + Math.random() * 0.5;
+      const d = 60 + Math.random() * 70;
+      G.timeline({ onComplete: () => b.remove() })
+        .fromTo(b, { scale: 0.2, opacity: 1 }, { x: Math.cos(a) * d, y: Math.sin(a) * d - 30, scale: 0.7 + Math.random() * 0.6, rotation: (Math.random() - 0.5) * 60, duration: 0.7, ease: "power3.out" })
+        .to(b, { y: "+=40", opacity: 0, duration: 0.5, ease: "power2.in" });
+    }
+  }
+
+  function countUp(el, to, dur = 1.1) {
+    const from = Number(el.dataset.v || 0);
+    el.dataset.v = to;
+    if (!G || REDUCE) { el.textContent = to.toLocaleString("pt-BR"); return; }
+    const o = { v: from };
+    G.to(o, { v: to, duration: dur, ease: "power3.out", onUpdate: () => (el.textContent = Math.round(o.v).toLocaleString("pt-BR")) });
+  }
+
+  /* ---------- modal ---------- */
+  let modalStack = [];
+  function openModal({ html, wide = false, label = "Janela", onMount, onClose }) {
+    const host = $("#modalHost");
+    const root = document.createElement("div");
+    root.className = "modal-root";
+    root.innerHTML = `<div class="modal-backdrop"></div><div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(label)}">${html}</div>`;
+    host.appendChild(root);
+    const box = root.querySelector(".modal");
+    const prevFocus = document.activeElement;
+    let closed = false;
+    const api = {
+      el: box,
+      close() {
+        if (closed) return;
+        closed = true;
+        modalStack = modalStack.filter((m) => m !== api);
+        onClose && onClose();
+        root.style.pointerEvents = "none";
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          root.remove();
+          if (!modalStack.length && prevFocus && prevFocus.isConnected) prevFocus.focus({ preventScroll: true });
+        };
+        if (G) {
+          G.to(box, { y: 30, scale: 0.96, opacity: 0, duration: 0.3, ease: "power3.in" });
+          G.to(root.firstChild, { opacity: 0, duration: 0.3, onComplete: done });
+          setTimeout(done, 450); // nunca deixa um modal "preso" na tela
+        } else done();
+      },
+    };
+    modalStack.push(api);
+    root.firstChild.addEventListener("click", api.close);
+    $$("[data-close]", box).forEach((b) => b.addEventListener("click", api.close));
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab") return;
+      const f = $$('button:not([disabled]), [href], input, select, textarea, [contenteditable="true"], [tabindex]:not([tabindex="-1"])', box).filter((x) => x.offsetParent !== null);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    if (G) {
+      G.fromTo(root.firstChild, { opacity: 0 }, { opacity: 1, duration: 0.25 });
+      G.fromTo(box, { y: 40, scale: 0.94, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.7, ease: "elastic.out(1, 0.8)" });
+    }
+    onMount && onMount(box, api);
+    const first = box.querySelector("[autofocus]") || box.querySelector("input, textarea, button:not([data-close])");
+    setTimeout(() => first && first.focus({ preventScroll: true }), 30);
+    return api;
+  }
+
+  function confirmModal({ title, text, confirm = "Excluir" }) {
+    return new Promise((resolve) => {
+      let answer = false;
+      openModal({
+        label: title,
+        html: `<div class="modal-head"><div><span class="kicker">Tem certeza?</span><h2 class="h-card">${esc(title)}</h2></div></div>
+          <div style="display:flex;gap:20px;align-items:center">${M({ mood: "saudade", cls: "", arms: false }).replace('class="mascot ', 'style="width:64px;flex:none" class="mascot ')}<p class="muted">${esc(text)}</p></div>
+          <div class="modal-foot"><button class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-danger" id="cfYes">${esc(confirm)}</button></div>`,
+        onMount(box, api) { box.querySelector("#cfYes").addEventListener("click", () => { answer = true; api.close(); }); },
+        onClose: () => resolve(answer),
+      });
+    });
+  }
+
+  const photoSoon = `<div class="field"><span class="label">Fotos</span>
+    <div class="dropzone is-disabled" aria-disabled="true">Fotos chegam em breve, quando a gente ligar o Supabase.</div></div>`;
+
+  /* =========================================================
+     DECORAÇÃO
+     ========================================================= */
+  function initDecor() {
+    const spots = [
+      [3, 14, 44, -10, "feliz"], [92, 22, 36, 12, "apaixonado"], [6, 62, 30, 8, "rindo"],
+      [94, 70, 46, -8, "tranquilo"], [12, 88, 26, 14, "apaixonado"], [86, 46, 24, -14, "feliz"],
+      [48, 4, 22, 6, "rindo"], [70, 92, 30, -6, "apaixonado"],
+    ];
+    $("#decor").innerHTML = spots.map(([x, y, w, r, mood], i) =>
+      `<div class="d" style="left:${x}%;top:${y}%;width:${w}px;--rot:${r}deg;animation-delay:${-i * 0.7}s;animation-duration:${4.5 + (i % 3)}s">${M({ mood, soft: i % 2 === 1 })}</div>`).join("");
+    $("#stroller").innerHTML = M({ mood: "feliz", cls: "walking" });
+  }
+
+  /* =========================================================
+     LOGIN
+     ========================================================= */
+  function initLogin() {
+    const host = $("#loginMascot");
+    host.innerHTML = M({ mood: "feliz", cls: "login-mascot" });
+    const svg = host.querySelector("svg");
+    const speech = $("#speech");
+    const email = $("#email"), pass = $("#password"), form = $("#loginForm"), err = $("#loginError");
+    const say = (t) => {
+      speech.textContent = t;
+      if (G && !REDUCE) G.fromTo(speech, { scale: 0.9, y: 6 }, { scale: 1, y: 0, duration: 0.6, ease: "elastic.out(1, 0.7)" });
+    };
+
+    const armL = svg.querySelector(".m-arm-l"), armR = svg.querySelector(".m-arm-r");
+    const handL = svg.querySelector(".m-hand-l"), handR = svg.querySelector(".m-hand-r");
+    function hands(state) {
+      const P = {
+        rest: { l: [5, 72, 4.5], r: [115, 72, 4.5] },
+        cover: { l: [44, 51, 11], r: [76, 51, 11] },
+        peek: { l: [30, 68, 6], r: [76, 51, 11] },
+        wave: { l: [5, 72, 4.5], r: [116, 34, 5] },
+      }[state];
+      const set = (arm, hand, [x, y, r]) => {
+        if (G) {
+          G.to(arm, { attr: { x2: x, y2: y }, duration: 0.55, ease: "elastic.out(1, 0.7)" });
+          G.to(hand, { attr: { cx: x, cy: y, r }, duration: 0.55, ease: "elastic.out(1, 0.7)" });
+        } else { arm.setAttribute("x2", x); arm.setAttribute("y2", y); hand.setAttribute("cx", x); hand.setAttribute("cy", y); hand.setAttribute("r", r); }
+      };
+      set(armL, handL, P.l);
+      set(armR, handR, P.r);
+    }
+
+    // olhinhos seguem o cursor e o texto digitado
+    window.addEventListener("pointermove", (e) => { if (!$("#login").hidden && document.activeElement !== email) Mascot.lookAt(svg, e.clientX, e.clientY); }, { passive: true });
+    const followCaret = () => {
+      const r = email.getBoundingClientRect();
+      const x = r.left + 16 + Math.min(email.value.length * 8.5, r.width - 24);
+      Mascot.lookAt(svg, x, r.top + r.height / 2, 3.6);
+    };
+    email.addEventListener("input", followCaret);
+    email.addEventListener("focus", () => { followCaret(); say("Esse e-mail eu conheço…"); });
+    pass.addEventListener("focus", () => { hands(pass.type === "password" ? "cover" : "peek"); say("Prometo que não tô olhando!"); });
+    pass.addEventListener("blur", () => hands("rest"));
+
+    $("#passToggle").addEventListener("click", () => {
+      const show = pass.type === "password";
+      pass.type = show ? "text" : "password";
+      $("#passToggle").setAttribute("aria-pressed", String(show));
+      $("#passToggle").setAttribute("aria-label", show ? "Esconder senha" : "Mostrar senha");
+      say(show ? "Só uma espiadinha…" : "Pronto, tapei de novo.");
+      hands(show ? "peek" : "cover");
+      pass.focus();
+    });
+
+    const remember = $("#remember");
+    remember.addEventListener("click", () => remember.setAttribute("aria-checked", String(remember.getAttribute("aria-checked") !== "true")));
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      guard(async () => {
+        err.textContent = "";
+        if (!email.value.trim() || !pass.value) { err.textContent = "Preencha o e-mail e a senha."; return; }
+        const btn = $("#loginBtn");
+        btn.disabled = true;
+        let ok = false;
+        try { ok = await Auth.check(email.value, pass.value); }
+        catch (x) { err.textContent = x.message; }
+        btn.disabled = false;
+        if (!ok) {
+          if (!err.textContent) err.textContent = "E-mail ou senha não conferem.";
+          say("Hmm… não é essa.");
+          hands("rest");
+          setTimeout(() => document.activeElement === pass && hands(pass.type === "password" ? "cover" : "peek"), 1200);
+          const mouth = svg.querySelector(".m-mouth");
+          if (mouth) { mouth.setAttribute("d", "M53 70 Q60 64 67 70"); setTimeout(() => mouth.setAttribute("d", "M53 65 Q60 72 67 65"), 1600); }
+          if (G) G.fromTo(host, { x: 0 }, { keyframes: { x: [-14, 12, -9, 6, -3, 0] }, duration: 0.55, ease: "power2.out" });
+          pass.select();
+          return;
+        }
+        Auth.signIn(remember.getAttribute("aria-checked") === "true");
+        say("Bem-vindos de volta!");
+        hands("wave");
+        const r = svg.getBoundingClientRect();
+        burst(r.left + r.width / 2, r.top + r.height / 3, 12);
+        if (G && !REDUCE) {
+          await G.to(host, { y: -40, duration: 0.3, ease: "power2.out", yoyo: true, repeat: 1 });
+          await G.to("#login", { opacity: 0, y: -24, duration: 0.35, ease: "power3.in" });
+        }
+        pass.value = "";
+        showApp();
+      });
+    });
+  }
+
+  /* =========================================================
+     APP
+     ========================================================= */
+  let current = "inicio";
+  let momentFilter = "todos";
+  let letterFilter = "todas";
+
+  function showApp() {
+    $("#login").hidden = true;
+    $("#app").hidden = false;
+    $("#brandMascot").innerHTML = M({ mood: "apaixonado", arms: false });
+    const v = (location.hash || "").replace("#", "");
+    go(VIEWS.includes(v) ? v : "inicio", true);
+  }
+
+  function showLogin() {
+    $("#app").hidden = true;
+    const l = $("#login");
+    l.hidden = false;
+    l.style.opacity = "";
+    l.style.transform = "";
+    if (G && !REDUCE) {
+      G.from(".login-mascot-wrap", { scale: 0.6, opacity: 0, duration: 1.2, ease: "elastic.out(1, 0.62)" });
+      G.from(".login-panel .line-mask > span", { yPercent: 110, duration: 0.8, stagger: 0.08, ease: "power4.out", delay: 0.15 });
+      G.from(".login-form > *", { y: 24, opacity: 0, duration: 0.7, stagger: 0.06, ease: "power4.out", delay: 0.3 });
+    }
+  }
+
+  function moveIndicator(instant) {
+    const item = $(`.nav-item[data-view="${current}"]`);
+    const ind = $("#navIndicator");
+    if (!item) return;
+    const x = item.offsetLeft, w = item.offsetWidth;
+    if (G && !instant && !REDUCE) G.to(ind, { x, width: w, duration: 0.65, ease: "elastic.out(1, 0.8)" });
+    else { ind.style.transform = `translateX(${x}px)`; ind.style.width = w + "px"; }
+    $$(".nav-item").forEach((b) => b.removeAttribute("aria-current"));
+    item.setAttribute("aria-current", "page");
+  }
+
+  async function go(view, first = false) {
+    current = view;
+    if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
+    moveIndicator(first);
+    const el = $("#view");
+    if (G) G.killTweensOf($$("*", el));
+    el.innerHTML = `<div class="skeleton" style="min-height:240px"></div>`;
+    await RENDER[view](el);
+    if (!first) el.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: first || REDUCE ? "auto" : "smooth" });
+    enter(el);
+  }
+
+  function enter(el) {
+    if (!G) return;
+    const tl = G.timeline();
+    const masks = $$(".line-mask > span", el);
+    if (masks.length) tl.from(masks, { yPercent: 110, duration: 0.8, stagger: 0.08, ease: "power4.out" }, 0);
+    const pop = $$("[data-pop]", el);
+    if (pop.length) tl.from(pop, { scale: 0.6, opacity: 0, duration: 1.3, ease: "elastic.out(1, 0.62)" }, 0.05);
+    const items = $$("[data-anim]", el).filter((x) => x.getBoundingClientRect().top < innerHeight);
+    if (items.length) tl.from(items, { y: 28, opacity: 0, duration: 0.75, stagger: 0.06, ease: "power4.out", clearProps: "transform,opacity" }, 0.12);
+    $$("[data-count]", el).forEach((n) => countUp(n, Number(n.dataset.count)));
+    reveal(el);
+  }
+
+  let io;
+  function reveal(el) {
+    if (io) io.disconnect();
+    const items = $$("[data-anim]", el).filter((x) => x.getBoundingClientRect().top >= innerHeight);
+    if (!items.length || !G) return;
+    G.set(items, { y: 32, opacity: 0 });
+    io = new IntersectionObserver((ents) => {
+      ents.forEach((e) => {
+        if (!e.isIntersecting) return;
+        io.unobserve(e.target);
+        G.to(e.target, { y: 0, opacity: 1, duration: 0.75, ease: "power4.out", clearProps: "transform,opacity" });
+      });
+    }, { rootMargin: "0px 0px -8% 0px" });
+    items.forEach((i) => io.observe(i));
+  }
+
+  const head = ({ kicker, l1, l2, text, actions = "" }) => `
+    <div class="view-head">
+      <div><span class="kicker">${kicker}</span>
+        <h1 class="h-page"><span class="line-mask"><span>${l1}</span></span><span class="line-mask"><span class="dim">${l2}</span></span></h1>
+        ${text ? `<p class="muted measure">${text}</p>` : ""}</div>
+      <div class="hero-actions" style="margin-top:0" data-anim>${actions}</div>
+    </div>`;
+
+  const emptyState = ({ mood = "feliz", title, text, actions }) => `
+    <div class="empty" data-anim>${M({ mood })}<h3 class="h-card">${title}</h3><p>${text}</p><div class="row">${actions}</div></div>`;
+
+  /* ---------- pasta (card de dia) ---------- */
+  function folderCard(d, moments) {
+    const n = moments.filter((m) => m.dayId === d.id).length;
+    return `<button class="folder" data-day="${d.id}" aria-label="Abrir o dia ${esc(fmtLong(d.date))}: ${esc(d.title)}">
+      <div class="folder-tab" aria-hidden="true"></div>
+      <div class="folder-body">
+        <div class="folder-cover" aria-hidden="true">${M({ mood: d.mood || "feliz" })}</div>
+        <div class="folder-date"><span class="kicker">${esc(fmtShort(d.date))} · ${esc(fmtWeekday(d.date))}</span>${d.example ? `<span class="example-tag">Exemplo</span>` : ""}</div>
+        <h3 class="h-card">${esc(d.title || "Um dia nosso")}</h3>
+        ${d.text ? `<p class="excerpt">${esc(d.text)}</p>` : ""}
+        <div class="meta"><span class="dot ${d.author === "gabriel" ? "g" : d.author === "naomy" ? "n" : ""}">${esc(AUTHORS[d.author] || "Nós dois")}</span>${n ? `<span>${n} momento${n > 1 ? "s" : ""}</span>` : ""}</div>
+      </div></button>`;
+  }
+
+  /* =========================================================
+     VIEWS
+     ========================================================= */
+  const RENDER = {
+    /* ---------------- INÍCIO ---------------- */
+    async inicio(el) {
+      const [days, moments, letters, dreams, settings, examples] = await Promise.all([
+        Store.list("days"), Store.list("moments"), Store.list("letters"), Store.list("dreams"), Store.getSettings(), Store.hasExamples(),
+      ]);
+      const since = settings.since;
+      const together = since ? Math.max(0, daysBetween(since, todayISO())) : 0;
+      const recent = [...days].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+      const doneDreams = dreams.filter((d) => d.done).length;
+
+      el.innerHTML = `
+        <section class="hero">
+          <div class="hero-text">
+            <span class="kicker">Gabriel &amp; Naomy · nosso livro</span>
+            <h1 class="h-hero"><span class="line-mask"><span>Cada dia com você</span></span><span class="line-mask"><span class="dim">vira lembrança.</span></span></h1>
+            <p class="muted measure" data-anim>Uma pasta para cada dia, um fio vermelho ligando todos eles. Guardem aqui os momentos, as cartinhas e os sonhos de vocês dois.</p>
+            <div class="hero-actions" data-anim>
+              <button class="btn btn-primary" data-act="today">Registrar o dia de hoje <span class="arrow" aria-hidden="true">›</span></button>
+              <button class="btn btn-secondary" data-act="new-moment">Guardar um momento</button>
+            </div>
+          </div>
+          <div class="hero-stage" aria-hidden="true">
+            <div class="outline-word" id="heroWord">amor</div>
+            <div data-pop><div class="login-mascot-float"><div class="hero-tilt" id="heroTilt"><div class="hero-mascot" data-look>${M({ mood: "feliz" })}</div></div></div><div class="floor-shadow"></div></div>
+          </div>
+          <div class="hero-count" data-anim>
+            ${since ? `
+              <div><span class="counter-big num" data-count="${together}">0</span>
+              <div class="counter-sub">${together === 1 ? "dia juntos" : "dias juntos"}</div>
+              <div class="small subtle">desde ${esc(fmtLong(since))}</div></div>
+              <div class="since-edit"><button class="link-btn" data-act="edit-since">Alterar a data</button></div>`
+            : `
+              <div><span class="label" style="text-align:inherit">Quando tudo começou?</span>
+              <p class="small muted" style="margin-bottom:12px">Com essa data a gente conta os dias juntos.</p></div>
+              <form class="since-edit" id="sinceForm"><label class="sr-only" for="since">Data em que começaram</label><input class="input" type="date" id="since" max="${todayISO()}" required /><button class="btn btn-primary" type="submit">Começar a contar <span class="arrow" aria-hidden="true">›</span></button></form>`}
+          </div>
+        </section>
+
+        <section class="stats" aria-label="Resumo">
+          <div class="stat" data-anim><button data-go="dias"><span class="num" data-count="${days.length}">0</span><span class="label">Dias guardados</span></button></div>
+          <div class="stat" data-anim><button data-go="momentos"><span class="num" data-count="${moments.length}">0</span><span class="label">Momentos</span></button></div>
+          <div class="stat" data-anim><button data-go="cartinhas"><span class="num" data-count="${letters.length}">0</span><span class="label">Cartinhas</span></button></div>
+          <div class="stat" data-anim><button data-go="sonhos"><span class="num"><span data-count="${doneDreams}">0</span><span class="subtle" style="font-size:.5em"> / ${dreams.length}</span></span><span class="label">Sonhos realizados</span></button></div>
+        </section>
+
+        <section class="section">
+          <div class="section-head" data-anim>
+            <div><span class="kicker">Últimas pastas</span><h2 class="h-page" style="margin-top:12px">Lembranças recentes</h2></div>
+            <div class="hero-actions" style="margin-top:0">
+              ${examples ? `<button class="btn btn-ghost" data-act="clear-examples">Limpar exemplos</button>` : ""}
+              ${recent.length ? `<button class="btn btn-secondary" data-go="dias">Ver a linha do tempo</button>` : ""}
+            </div>
+          </div>
+          ${recent.length ? `<div class="recent">${recent.map((d) => `<div data-anim>${folderCard(d, moments)}</div>`).join("")}</div>`
+          : emptyState({ mood: "apaixonado", title: "O primeiro dia começa aqui", text: "Cada dia que vocês registrarem vira uma pasta, com texto, humor e os momentos daquele dia.",
+              actions: `<button class="btn btn-primary" data-act="today">Registrar o primeiro dia <span class="arrow" aria-hidden="true">›</span></button><button class="btn btn-secondary" data-act="examples">Ver com dados de exemplo</button>` })}
+        </section>`;
+
+      const sf = $("#sinceForm", el);
+      if (sf) sf.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const v = $("#since", el).value;
+        if (!v) return;
+        await Store.saveSettings({ since: v });
+        savedPing();
+        burst(innerWidth / 2, innerHeight / 2);
+        go("inicio");
+      });
+      initHeroTilt(el);
+    },
+
+    /* ---------------- DIAS ---------------- */
+    async dias(el) {
+      const [days, moments] = await Promise.all([Store.list("days"), Store.list("moments")]);
+      const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date));
+      const groups = {};
+      sorted.forEach((d) => (groups[monthKey(d.date)] = groups[monthKey(d.date)] || []).push(d));
+
+      el.innerHTML = head({
+        kicker: "Linha do tempo", l1: "Nossos dias,", l2: "um por pasta.",
+        text: "Toque numa pasta para abrir o dia. Cada data tem a sua pasta, e os momentos daquele dia ficam guardados dentro dela.",
+        actions: `<button class="btn btn-primary" data-act="new-day">Novo dia <span class="arrow" aria-hidden="true">›</span></button>`,
+      }) + (sorted.length ? `
+        <div class="timeline">
+          <div class="thread" aria-hidden="true"><svg preserveAspectRatio="none" viewBox="0 0 3 100"><defs><linearGradient id="thr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EE3463"/><stop offset="1" stop-color="#FF94AD"/></linearGradient></defs><rect width="3" height="100" rx="1.5" fill="url(#thr)"/></svg></div>
+          ${Object.keys(groups).map((k) => `
+            <div class="month">
+              <div class="month-label" data-anim><span><span class="kicker">${groups[k].length} ${groups[k].length > 1 ? "dias" : "dia"}</span><span class="h-card" style="margin-top:8px">${esc(fmtMonth(k))}</span></span></div>
+              ${groups[k].map((d) => `<div class="tl-row"><div class="tl-item" data-anim><span class="tl-string" aria-hidden="true"></span><span class="tl-pin" aria-hidden="true">${M({ mood: d.mood || "feliz", arms: false })}</span>${folderCard(d, moments)}</div></div>`).join("")}
+            </div>`).join("")}
+        </div>`
+      : emptyState({ mood: "apaixonado", title: "Nenhuma pasta ainda", text: "Crie a primeira pasta com a data de hoje ou de um dia especial que vocês não querem esquecer.",
+          actions: `<button class="btn btn-primary" data-act="new-day">Criar a primeira pasta <span class="arrow" aria-hidden="true">›</span></button><button class="btn btn-secondary" data-act="examples">Ver com dados de exemplo</button>` }));
+
+      if (G && sorted.length && !REDUCE) G.from($(".thread", el), { scaleY: 0, transformOrigin: "50% 0", duration: 1.4, ease: "power3.out" });
+    },
+
+    /* ---------------- MOMENTOS ---------------- */
+    async momentos(el) {
+      const [all, days] = await Promise.all([Store.list("moments"), Store.list("days")]);
+      const list = [...all].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+        .filter((m) => momentFilter === "todos" || (momentFilter === "favoritos" ? m.favorite : m.category === momentFilter));
+      const filters = [["todos", "Todos"], ["favoritos", "Favoritos"], ...Object.entries(CATS).map(([k, v]) => [k, v.label])];
+
+      el.innerHTML = head({
+        kicker: "Coleção", l1: "Os melhores", l2: "momentos.",
+        text: "Aquilo que merece ser lembrado para sempre. Ligue um momento a um dia e ele também aparece dentro da pasta daquele dia.",
+        actions: `<button class="btn btn-primary" data-act="new-moment">Novo momento <span class="arrow" aria-hidden="true">›</span></button>`,
+      }) + (all.length ? `
+        <div class="filters" role="group" aria-label="Filtrar momentos" data-anim>
+          ${filters.map(([k, l]) => `<button class="choice" data-filter="${k}" aria-pressed="${momentFilter === k}">${l}</button>`).join("")}
+        </div>
+        ${list.length ? `<div class="moments-grid">${list.map((m) => momentCard(m, days)).join("")}</div>`
+          : emptyState({ mood: "tranquilo", title: "Nada nesse filtro ainda", text: "Quando vocês guardarem um momento dessa categoria, ele aparece aqui.", actions: `<button class="btn btn-secondary" data-filter="todos">Ver todos</button>` })}`
+      : emptyState({ mood: "rindo", title: "Qual foi o melhor momento de hoje?", text: "Uma risada, uma primeira vez, uma viagem, uma coisa simples. Guarde aqui antes que vire só lembrança.",
+          actions: `<button class="btn btn-primary" data-act="new-moment">Guardar o primeiro momento <span class="arrow" aria-hidden="true">›</span></button><button class="btn btn-secondary" data-act="examples">Ver com dados de exemplo</button>` }));
+    },
+
+    /* ---------------- CARTINHAS ---------------- */
+    async cartinhas(el) {
+      const all = await Store.list("letters");
+      const list = [...all].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+        .filter((l) => letterFilter === "todas" || l.from === letterFilter);
+      el.innerHTML = head({
+        kicker: "Correio do coração", l1: "Palavras", l2: "que ficam.",
+        text: "Escreva uma cartinha para o outro. Ela fica fechada no envelope até alguém abrir.",
+        actions: `<button class="btn btn-primary" data-act="new-letter">Escrever cartinha <span class="arrow" aria-hidden="true">›</span></button>`,
+      }) + (all.length ? `
+        <div class="filters" role="group" aria-label="Filtrar cartinhas" data-anim>
+          ${[["todas", "Todas"], ["gabriel", "Do Gabriel"], ["naomy", "Da Naomy"]].map(([k, l]) => `<button class="choice" data-lfilter="${k}" aria-pressed="${letterFilter === k}">${l}</button>`).join("")}
+        </div>
+        ${list.length ? `<div class="letters">${list.map(envelope).join("")}</div>`
+          : emptyState({ mood: "saudade", title: "Nenhuma cartinha aqui ainda", text: "Que tal ser o primeiro a escrever?", actions: `<button class="btn btn-primary" data-act="new-letter">Escrever agora <span class="arrow" aria-hidden="true">›</span></button>` })}`
+      : emptyState({ mood: "apaixonado", title: "A caixa de correio está vazia", text: "Uma cartinha não precisa ser longa. Às vezes um “pensei em você hoje” já basta.",
+          actions: `<button class="btn btn-primary" data-act="new-letter">Escrever a primeira <span class="arrow" aria-hidden="true">›</span></button><button class="btn btn-secondary" data-act="examples">Ver com dados de exemplo</button>` }));
+    },
+
+    /* ---------------- SONHOS ---------------- */
+    async sonhos(el) {
+      const dreams = await Store.list("dreams");
+      const done = dreams.filter((d) => d.done).length;
+      const pct = dreams.length ? done / dreams.length : 0;
+      const C = 2 * Math.PI * 92;
+      const sorted = [...dreams].sort((a, b) => Number(a.done) - Number(b.done) || (a.createdAt || "").localeCompare(b.createdAt || ""));
+      el.innerHTML = head({ kicker: "Lista de sonhos", l1: "Tudo que ainda", l2: "vamos viver." }) + `
+        <div class="dreams-layout">
+          <div class="jar" data-anim>
+            <div class="jar-ring">
+              <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="92" fill="none" stroke="var(--brand-100)" stroke-width="12"/>
+                <circle id="ring" cx="100" cy="100" r="92" fill="none" stroke="var(--brand-600)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg>
+              <div class="center"><span class="num" data-count="${done}">0</span><span class="label" style="margin:8px 0 0">de ${dreams.length} realizados</span></div>
+            </div>
+            <p class="small muted" style="margin-top:24px">${dreams.length ? (done === dreams.length ? "Todos realizados. Hora de sonhar mais alto." : "Marque quando realizarem. Clique no texto para editar.") : "Escreva o primeiro sonho ao lado."}</p>
+          </div>
+          <div>
+            <form class="dream-add" id="dreamForm" data-anim>
+              <label class="sr-only" for="dreamInput">Novo sonho</label>
+              <input class="input" id="dreamInput" placeholder="Ex.: ver o mar de outro país juntos" autocomplete="off" maxlength="140" />
+              <button class="btn btn-primary" type="submit">Adicionar</button>
+            </form>
+            ${sorted.length ? `<ul class="dream-list">${sorted.map((d) => `
+              <li class="dream ${d.done ? "done" : ""}" data-anim data-dream="${d.id}">
+                <button class="switch" role="switch" aria-checked="${!!d.done}" aria-label="Realizado: ${esc(d.title)}" data-toggle-dream="${d.id}"></button>
+                <span class="dream-title" contenteditable="true" spellcheck="true" data-edit-dream="${d.id}" role="textbox" aria-label="Editar sonho">${esc(d.title)}</span>
+                ${d.example ? `<span class="example-tag">Exemplo</span>` : ""}
+                <button class="icon-btn" style="border:0;background:transparent" aria-label="Remover sonho" data-del-dream="${d.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+              </li>`).join("")}</ul>`
+            : emptyState({ mood: "tranquilo", title: "Sonhar junto é o começo", text: "Viagens, um bichinho, um prato para aprender. Escreva acima e aperte Enter.", actions: `<button class="btn btn-secondary" data-act="examples">Ver com dados de exemplo</button>` })}
+          </div>
+        </div>`;
+      const ring = $("#ring", el);
+      if (G && !REDUCE) G.to(ring, { attr: { "stroke-dashoffset": C * (1 - pct) }, duration: 1.4, ease: "power3.out", delay: 0.2 });
+      else ring.setAttribute("stroke-dashoffset", C * (1 - pct));
+
+      $("#dreamForm", el).addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const inp = $("#dreamInput", el);
+        const t = inp.value.trim();
+        if (!t) { inp.focus(); return; }
+        await Store.upsert("dreams", { title: t, done: false });
+        savedPing();
+        await go("sonhos");
+        $("#dreamInput").focus();
+      });
+    },
+  };
+
+  function momentCard(m, days) {
+    const day = m.dayId && days.find((d) => d.id === m.dayId);
+    const cat = CATS[m.category] || CATS.simples;
+    return `<article class="moment" data-anim data-moment="${m.id}">
+      <div class="polaroid" aria-hidden="true">${M({ mood: cat.mood, soft: m.category === "simples" })}</div>
+      <div class="moment-head">
+        <span class="kicker">${esc(cat.label)}${m.date ? " · " + esc(fmtShort(m.date)) : ""}</span>
+        <button class="fav" aria-pressed="${!!m.favorite}" aria-label="${m.favorite ? "Tirar dos favoritos" : "Favoritar"}" data-fav="${m.id}"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-8.8C1.5 7.7 3.6 4.5 7 4.5c2 0 3.4 1.2 5 3 1.6-1.8 3-3 5-3 3.4 0 5.5 3.2 4 6.7C19 15.6 12 20 12 20Z"/></svg></button>
+      </div>
+      <h3 class="h-card">${esc(m.title)}</h3>
+      ${m.text ? `<p>${esc(m.text)}</p>` : ""}
+      ${m.example ? `<p class="example-tag" style="margin-top:12px">Exemplo</p>` : ""}
+      <div class="moment-actions">
+        ${day ? `<button class="btn btn-ghost" data-day="${day.id}">Abrir o dia ${esc(fmtShort(day.date))}</button>` : ""}
+        <button class="btn btn-ghost" data-edit-moment="${m.id}">Editar</button>
+        <button class="btn btn-ghost" data-del-moment="${m.id}">Excluir</button>
+      </div>
+    </article>`;
+  }
+
+  function envelope(l) {
+    return `<div data-anim><button class="envelope" data-letter="${l.id}" aria-label="Abrir cartinha de ${esc(AUTHORS[l.from])} para ${esc(AUTHORS[l.to])}: ${esc(l.title)}">
+      <span class="env-back" style="z-index:0"></span>
+      <span class="env-letter" style="z-index:1"><span class="kicker">${esc(fmtShort(l.date))}</span><span class="h-card" style="display:block;margin-top:8px">${esc(l.title || "Para você")}</span><p>${esc(l.text)}</p></span>
+      <span class="env-front" style="z-index:2"><svg viewBox="0 0 300 200" preserveAspectRatio="none"><path d="M0 0 L150 118 L300 0 L300 200 L0 200 Z" style="fill:var(--brand-100)"/><path d="M0 200 L150 115 L300 200" fill="none" style="stroke:var(--brand-200)" stroke-width="2"/></svg></span>
+      <span class="env-flap"><svg viewBox="0 0 300 116" preserveAspectRatio="none"><path d="M0 0 H300 L150 116 Z" style="fill:var(--brand-400)"/></svg></span>
+      <span class="env-seal">${M({ mood: "apaixonado", arms: false })}</span>
+      <span class="env-meta">De ${esc(AUTHORS[l.from])} · para ${esc(AUTHORS[l.to])}${l.example ? " · Exemplo" : ""}</span>
+    </button></div>`;
+  }
+
+  /* ---------- tilt 3D + parallax do herói ---------- */
+  let tiltHandler;
+  function initHeroTilt(el) {
+    if (tiltHandler) window.removeEventListener("pointermove", tiltHandler);
+    const t = $("#heroTilt", el), w = $("#heroWord", el);
+    if (!t || !G || !FINE || REDUCE) return;
+    const rx = G.quickTo(t, "rotationX", { duration: 0.6, ease: "power3.out" });
+    const ry = G.quickTo(t, "rotationY", { duration: 0.6, ease: "power3.out" });
+    const wx = G.quickTo(w, "x", { duration: 1, ease: "power3.out" });
+    const wy = G.quickTo(w, "y", { duration: 1, ease: "power3.out" });
+    tiltHandler = (e) => {
+      if (current !== "inicio") return;
+      const nx = e.clientX / innerWidth - 0.5, ny = e.clientY / innerHeight - 0.5;
+      ry(nx * 40); rx(-ny * 30); wx(-nx * 30); wy(-ny * 20);
+    };
+    window.addEventListener("pointermove", tiltHandler, { passive: true });
+  }
+
+  /* =========================================================
+     FORMULÁRIOS
+     ========================================================= */
+  const moodPicker = (sel) => `<div class="field"><span class="label" id="moodLbl">Como foi o dia</span>
+    <div class="choices" role="radiogroup" aria-labelledby="moodLbl">${Object.entries(Mascot.MOODS).map(([k, v]) =>
+      `<button type="button" class="choice mood-choice" role="radio" aria-checked="${sel === k}" data-mood="${k}">${M({ mood: k, arms: false })}<span>${v.label}</span></button>`).join("")}</div></div>`;
+
+  const authorPicker = (sel, label = "Quem escreveu", opts = AUTHORS, name = "author") => `<div class="field"><span class="label" id="${name}Lbl">${label}</span>
+    <div class="choices" role="radiogroup" aria-labelledby="${name}Lbl">${Object.entries(opts).map(([k, v]) =>
+      `<button type="button" class="choice" role="radio" aria-checked="${sel === k}" data-pick="${name}" data-val="${k}">${v}</button>`).join("")}</div></div>`;
+
+  function wireRadios(box) {
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest('[role="radio"]');
+      if (!b) return;
+      const group = b.closest('[role="radiogroup"]');
+      $$('[role="radio"]', group).forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+      if (G && !REDUCE) G.fromTo(b, { scale: 0.9 }, { scale: 1, duration: 0.6, ease: "elastic.out(1, 0.6)" });
+    });
+    box.addEventListener("keydown", (e) => {
+      const b = e.target.closest('[role="radio"]');
+      if (!b || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      const all = $$('[role="radio"]', b.closest('[role="radiogroup"]'));
+      const n = all[(all.indexOf(b) + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+      n.focus(); n.click(); e.preventDefault();
+    });
+  }
+
+  /* ---------- Dia ---------- */
+  async function dayForm(existing = null, presetDate = null) {
+    const d = existing || { date: presetDate || todayISO(), mood: "feliz", author: "nos", title: "", text: "" };
+    openModal({
+      label: existing ? "Editar dia" : "Novo dia",
+      html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar pasta" : "Nova pasta"}</span><h2 class="h-page">${existing ? "Ajustar este dia" : "Como foi o dia?"}</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <form class="modal-form" id="f" novalidate>
+          <div class="form-row">
+            <div class="field"><label class="label" for="fDate">Data</label><input class="input" type="date" id="fDate" value="${esc(d.date)}" required /></div>
+            <div class="field"><label class="label" for="fTitle">Título do dia</label><input class="input" id="fTitle" value="${esc(d.title)}" placeholder="Ex.: o dia do sorvete" maxlength="80" autofocus /></div>
+          </div>
+          ${moodPicker(d.mood)}
+          ${authorPicker(d.author)}
+          <div class="field"><label class="label" for="fText">O que aconteceu</label><textarea class="textarea" id="fText" placeholder="Conta tudo: onde estavam, o que comeram, do que riram…">${esc(d.text)}</textarea></div>
+          ${photoSoon}
+          <p class="field-error" id="fErr"></p>
+          <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Criar pasta"} <span class="arrow" aria-hidden="true">›</span></button></div>
+        </form>`,
+      onMount(box, api) {
+        wireRadios(box);
+        $("#f", box).addEventListener("submit", (e) => {
+          e.preventDefault();
+          guard(async () => {
+            const date = $("#fDate", box).value;
+            if (!date) { $("#fErr", box).textContent = "Escolha a data do dia."; return; }
+            const days = await Store.list("days");
+            const clash = days.find((x) => x.date === date && x.id !== d.id);
+            if (clash) {
+              api.close();
+              toast("Esse dia já tem uma pasta. Abri ela para você.", { mood: "rindo" });
+              setTimeout(() => dayDetail(clash.id), 320);
+              return;
+            }
+            const row = await Store.upsert("days", {
+              ...d, date,
+              title: $("#fTitle", box).value.trim() || "Um dia nosso",
+              text: $("#fText", box).value.trim(),
+              mood: box.querySelector("[data-mood][aria-checked=true]")?.dataset.mood || "feliz",
+              author: box.querySelector('[data-pick="author"][aria-checked=true]')?.dataset.val || "nos",
+            });
+            api.close();
+            savedPing();
+            toast(existing ? "Dia atualizado." : "Pasta criada. Que dia bom!", { mood: row.mood });
+            if (!existing) burst(innerWidth / 2, innerHeight / 2);
+            await go(current === "inicio" ? "inicio" : "dias");
+          });
+        });
+      },
+    });
+  }
+
+  async function dayDetail(id) {
+    const d = await Store.get("days", id);
+    if (!d) return;
+    const moments = (await Store.list("moments")).filter((m) => m.dayId === id);
+    openModal({
+      wide: true, label: `Dia ${fmtLong(d.date)}`,
+      html: `<div class="day-detail-cover" aria-hidden="true">${M({ mood: d.mood || "feliz" })}</div>
+        <div class="modal-head"><div>
+          <span class="kicker">${esc(fmtLong(d.date))} · ${esc(AUTHORS[d.author] || "Nós dois")}${d.example ? " · Exemplo" : ""}</span>
+          <h2 class="h-page"><span class="inline-title" contenteditable="true" spellcheck="true" role="textbox" aria-label="Título do dia (clique para editar)" id="dTitle">${esc(d.title)}</span></h2>
+          <p class="small subtle" style="margin-top:8px">${esc(Mascot.MOODS[d.mood]?.label || "")}. Clique no título para editar ali mesmo.</p>
+        </div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        ${d.text ? `<p class="day-text measure">${esc(d.text)}</p>` : `<p class="muted">Este dia ainda não tem texto. Use “Editar” para contar como foi.</p>`}
+        <div style="margin-top:40px">
+          <div class="section-head" style="margin-bottom:12px"><span class="kicker">Momentos deste dia</span><button class="btn btn-secondary" id="dAddMoment">Adicionar momento</button></div>
+          ${moments.length ? `<div class="sub-list">${moments.map((m) => `<div class="sub-item">${M({ mood: (CATS[m.category] || CATS.simples).mood, arms: false })}<div><strong style="color:var(--text)">${esc(m.title)}</strong><div class="small subtle">${esc((CATS[m.category] || CATS.simples).label)}</div></div></div>`).join("")}</div>`
+            : `<p class="small muted">Nenhum momento ligado a este dia ainda.</p>`}
+        </div>
+        <div style="margin-top:32px">${photoSoon}</div>
+        <div class="modal-foot"><button class="btn btn-danger" id="dDel">Excluir dia</button><span class="spacer"></span><button class="btn btn-secondary" id="dEdit">Editar</button><button class="btn btn-primary" data-close>Fechar</button></div>`,
+      onMount(box, api) {
+        const t = $("#dTitle", box);
+        t.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); t.blur(); } });
+        t.addEventListener("blur", async () => {
+          const v = t.textContent.trim();
+          if (!v) { t.textContent = d.title; return; }
+          if (v === d.title) return;
+          d.title = v;
+          await Store.upsert("days", d);
+          t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash");
+          savedPing();
+          go(current);
+        });
+        $("#dEdit", box).addEventListener("click", () => { api.close(); setTimeout(() => dayForm(d), 280); });
+        $("#dAddMoment", box).addEventListener("click", () => { api.close(); setTimeout(() => momentForm(null, d), 280); });
+        $("#dDel", box).addEventListener("click", async () => {
+          const ok = await confirmModal({ title: `Excluir “${d.title}”?`, text: moments.length ? `A pasta some, e os ${moments.length} momento(s) dela continuam em Momentos, só que sem dia.` : "A pasta deste dia vai sumir. Isso não dá para desfazer." });
+          if (!ok) return;
+          for (const m of moments) await Store.upsert("moments", { ...m, dayId: null });
+          await Store.remove("days", d.id);
+          api.close();
+          savedPing();
+          toast("Dia excluído.", { mood: "saudade" });
+          go(current);
+        });
+      },
+    });
+  }
+
+  /* ---------- Momento ---------- */
+  async function momentForm(existing = null, day = null) {
+    const days = [...(await Store.list("days"))].sort((a, b) => b.date.localeCompare(a.date));
+    const m = existing || { title: "", date: day ? day.date : todayISO(), category: "romantico", dayId: day ? day.id : null, text: "", favorite: false };
+    openModal({
+      label: existing ? "Editar momento" : "Novo momento",
+      html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar" : "Novo momento"}</span><h2 class="h-page">${existing ? "Ajustar momento" : "Guardar para sempre"}</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <form class="modal-form" id="f" novalidate>
+          <div class="field"><label class="label" for="mTitle">O momento</label><input class="input" id="mTitle" value="${esc(m.title)}" placeholder="Ex.: quando você riu até chorar no ônibus" maxlength="100" autofocus /><p class="field-error" id="mErr" style="min-height:0"></p></div>
+          <div class="form-row">
+            <div class="field"><label class="label" for="mDate">Data</label><input class="input" type="date" id="mDate" value="${esc(m.date || "")}" /></div>
+            <div class="field"><label class="label" for="mDay">Dentro da pasta do dia</label>
+              <select class="select input" id="mDay"><option value="">Nenhuma</option>${days.map((d) => `<option value="${d.id}" ${m.dayId === d.id ? "selected" : ""}>${esc(fmtShort(d.date))} · ${esc(d.title)}</option>`).join("")}</select></div>
+          </div>
+          ${authorPicker(m.category, "Categoria", Object.fromEntries(Object.entries(CATS).map(([k, v]) => [k, v.label])), "category")}
+          <div class="field"><label class="label" for="mText">Detalhes</label><textarea class="textarea" id="mText" placeholder="O que fez esse momento ser especial?">${esc(m.text)}</textarea></div>
+          ${photoSoon}
+          <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Guardar momento"} <span class="arrow" aria-hidden="true">›</span></button></div>
+        </form>`,
+      onMount(box, api) {
+        wireRadios(box);
+        const dateI = $("#mDate", box), dayS = $("#mDay", box);
+        dateI.addEventListener("change", () => { const match = days.find((d) => d.date === dateI.value); if (match) dayS.value = match.id; });
+        dayS.addEventListener("change", () => { const d = days.find((x) => x.id === dayS.value); if (d) dateI.value = d.date; });
+        $("#f", box).addEventListener("submit", (e) => {
+          e.preventDefault();
+          guard(async () => {
+            const title = $("#mTitle", box).value.trim();
+            if (!title) { $("#mErr", box).textContent = "Dê um nome para o momento."; $("#mTitle", box).focus(); return; }
+            await Store.upsert("moments", {
+              ...m, title, date: dateI.value, dayId: dayS.value || null, text: $("#mText", box).value.trim(),
+              category: box.querySelector('[data-pick="category"][aria-checked=true]')?.dataset.val || "simples",
+            });
+            api.close();
+            savedPing();
+            toast(existing ? "Momento atualizado." : "Momento guardado.", { mood: "apaixonado" });
+            go(current === "inicio" ? "inicio" : current === "dias" ? "dias" : "momentos");
+          });
+        });
+      },
+    });
+  }
+
+  /* ---------- Cartinha ---------- */
+  function letterForm() {
+    openModal({
+      label: "Escrever cartinha",
+      html: `<div class="modal-head"><div><span class="kicker">Nova cartinha</span><h2 class="h-page">Escreve com carinho</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <form class="modal-form" id="f" novalidate>
+          ${authorPicker("gabriel", "Quem está escrevendo", { gabriel: "Gabriel", naomy: "Naomy" }, "from")}
+          <div class="field"><label class="label" for="lTitle">Título</label><input class="input" id="lTitle" placeholder="Ex.: para ler quando bater saudade" maxlength="80" autofocus /></div>
+          <div class="field"><label class="label" for="lText">Cartinha</label><textarea class="textarea" id="lText" style="min-height:200px" placeholder="Meu amor…"></textarea><p class="field-error" id="lErr"></p></div>
+          <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Fechar o envelope <span class="arrow" aria-hidden="true">›</span></button></div>
+        </form>`,
+      onMount(box, api) {
+        wireRadios(box);
+        $("#f", box).addEventListener("submit", (e) => {
+          e.preventDefault();
+          guard(async () => {
+            const text = $("#lText", box).value.trim();
+            if (!text) { $("#lErr", box).textContent = "Escreva pelo menos uma frase."; $("#lText", box).focus(); return; }
+            const from = box.querySelector('[data-pick="from"][aria-checked=true]')?.dataset.val || "gabriel";
+            await Store.upsert("letters", { from, to: from === "gabriel" ? "naomy" : "gabriel", title: $("#lTitle", box).value.trim() || "Para você", text, date: todayISO() });
+            api.close();
+            savedPing();
+            toast("Cartinha enviada para o envelope.", { mood: "apaixonado" });
+            burst(innerWidth / 2, innerHeight / 2);
+            go("cartinhas");
+          });
+        });
+      },
+    });
+  }
+
+  async function openLetter(btn, id) {
+    const l = await Store.get("letters", id);
+    if (!l) return;
+    const show = () => openModal({
+      label: l.title,
+      html: `<div class="modal-head"><div><span class="kicker">De ${esc(AUTHORS[l.from])} para ${esc(AUTHORS[l.to])} · ${esc(fmtLong(l.date))}</span><h2 class="h-page">${esc(l.title)}</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <p class="letter-full measure">${esc(l.text)}</p>
+        <p class="letter-sign">Com amor, ${esc(AUTHORS[l.from])}</p>
+        <div class="modal-foot"><button class="btn btn-danger" id="lDel">Excluir</button><span class="spacer"></span><button class="btn btn-primary" data-close>Guardar de volta</button></div>`,
+      onMount(box, api) {
+        $("#lDel", box).addEventListener("click", async () => {
+          if (!(await confirmModal({ title: "Excluir esta cartinha?", text: "Ela some do correio e não dá para desfazer." }))) return;
+          await Store.remove("letters", id);
+          api.close(); savedPing(); go("cartinhas");
+        });
+      },
+      onClose() { if (G && btn.isConnected) G.set($(".env-flap", btn), { zIndex: 3 }); if (G && btn.isConnected) G.to([$(".env-flap", btn), $(".env-letter", btn), $(".env-seal", btn)], { rotationX: 0, y: 0, scale: 1, opacity: 1, duration: 0.5, ease: "power3.out" }); },
+    });
+    if (!G || REDUCE) return show();
+    const flap = $(".env-flap", btn), letter = $(".env-letter", btn), seal = $(".env-seal", btn);
+    G.timeline({ onComplete: show })
+      .to(seal, { scale: 1.3, opacity: 0, duration: 0.25, ease: "power2.in" })
+      .to(flap, { rotationX: 180, transformPerspective: 800, duration: 0.45, ease: "power3.inOut" }, 0.1)
+      .set(flap, { zIndex: 0 }, 0.32)
+      .to(letter, { y: -46, duration: 0.5, ease: "elastic.out(1, 0.7)" }, 0.35);
+  }
+
+  /* =========================================================
+     EVENTOS GLOBAIS (delegação)
+     ========================================================= */
+  function initEvents() {
+    $("#nav").addEventListener("click", (e) => { const b = e.target.closest(".nav-item"); if (b && b.dataset.view !== current) go(b.dataset.view); });
+    addEventListener("resize", () => moveIndicator(true));
+    $("#logout").addEventListener("click", () => { Auth.signOut(); toast("Até logo!", { mood: "saudade" }); showLogin(); });
+
+    document.addEventListener("click", async (e) => {
+      const t = e.target;
+      const goBtn = t.closest("[data-go]");
+      if (goBtn && !$("#app").hidden) { if (goBtn.dataset.go !== current) go(goBtn.dataset.go); return; }
+
+      const act = t.closest("[data-act]")?.dataset.act;
+      if (act === "today") {
+        const ex = (await Store.list("days")).find((d) => d.date === todayISO());
+        return ex ? dayDetail(ex.id) : dayForm();
+      }
+      if (act === "new-day") return dayForm();
+      if (act === "new-moment") return momentForm();
+      if (act === "new-letter") return letterForm();
+      if (act === "edit-since") {
+        const s = await Store.getSettings();
+        return openModal({
+          label: "Data de início",
+          html: `<div class="modal-head"><div><span class="kicker">Contador</span><h2 class="h-page">Quando tudo começou?</h2></div></div>
+            <form class="modal-form" id="f"><div class="field"><label class="label" for="sDate">Data</label><input class="input" type="date" id="sDate" value="${esc(s.since || "")}" max="${todayISO()}" required autofocus /></div>
+            <div class="modal-foot"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Salvar <span class="arrow" aria-hidden="true">›</span></button></div></form>`,
+          onMount(box, api) { $("#f", box).addEventListener("submit", async (ev) => { ev.preventDefault(); const v = $("#sDate", box).value; if (!v) return; await Store.saveSettings({ since: v }); api.close(); savedPing(); go("inicio"); }); },
+        });
+      }
+      if (act === "examples") return guard(async () => { await Store.loadExamples(); toast("Exemplos carregados. Dá para limpar no Início.", { mood: "rindo" }); await go(current); });
+      if (act === "clear-examples") return guard(async () => { await Store.clearExamples(); savedPing(); toast("Exemplos removidos."); await go(current); });
+
+      const day = t.closest("[data-day]");
+      if (day) return dayDetail(day.dataset.day);
+
+      const f = t.closest("[data-filter]");
+      if (f) { momentFilter = f.dataset.filter; return go("momentos"); }
+      const lf = t.closest("[data-lfilter]");
+      if (lf) { letterFilter = lf.dataset.lfilter; return go("cartinhas"); }
+
+      const fav = t.closest("[data-fav]");
+      if (fav) {
+        const m = await Store.get("moments", fav.dataset.fav);
+        m.favorite = !m.favorite;
+        fav.setAttribute("aria-pressed", String(m.favorite));
+        fav.setAttribute("aria-label", m.favorite ? "Tirar dos favoritos" : "Favoritar");
+        if (m.favorite) { const r = fav.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 6); }
+        if (G && !REDUCE) G.fromTo(fav.firstElementChild, { scale: 0.6 }, { scale: 1, duration: 0.8, ease: "elastic.out(1, 0.5)" });
+        await Store.upsert("moments", m);
+        savedPing();
+        return;
+      }
+      const em = t.closest("[data-edit-moment]");
+      if (em) return momentForm(await Store.get("moments", em.dataset.editMoment));
+      const dm = t.closest("[data-del-moment]");
+      if (dm) {
+        const m = await Store.get("moments", dm.dataset.delMoment);
+        if (!(await confirmModal({ title: `Excluir “${m.title}”?`, text: "Esse momento vai sumir e isso não dá para desfazer." }))) return;
+        await Store.remove("moments", m.id);
+        savedPing();
+        return go("momentos");
+      }
+
+      const env = t.closest("[data-letter]");
+      if (env) return openLetter(env, env.dataset.letter);
+
+      const tg = t.closest("[data-toggle-dream]");
+      if (tg) {
+        const d = await Store.get("dreams", tg.dataset.toggleDream);
+        d.done = !d.done;
+        tg.setAttribute("aria-checked", String(d.done));
+        tg.closest(".dream").classList.toggle("done", d.done);
+        await Store.upsert("dreams", d);
+        savedPing();
+        if (d.done) { const r = tg.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2); toast("Sonho realizado!", { mood: "apaixonado" }); }
+        setTimeout(() => current === "sonhos" && go("sonhos"), 650);
+        return;
+      }
+      const dd = t.closest("[data-del-dream]");
+      if (dd) {
+        const removed = await Store.remove("dreams", dd.dataset.delDream);
+        await go("sonhos");
+        toast("Sonho removido.", { mood: "saudade", action: { label: "Desfazer", fn: async () => { await Store.upsert("dreams", removed); go("sonhos"); } } });
+        return;
+      }
+    });
+
+    // edição no lugar dos sonhos
+    document.addEventListener("keydown", (e) => {
+      const ed = e.target.closest && e.target.closest("[data-edit-dream]");
+      if (ed && e.key === "Enter") { e.preventDefault(); ed.blur(); }
+    });
+    document.addEventListener("focusout", async (e) => {
+      const ed = e.target.closest && e.target.closest("[data-edit-dream]");
+      if (!ed) return;
+      const d = await Store.get("dreams", ed.dataset.editDream);
+      const v = ed.textContent.trim();
+      if (!d) return;
+      if (!v) { ed.textContent = d.title; return; }
+      if (v === d.title) return;
+      d.title = v;
+      await Store.upsert("dreams", d);
+      ed.classList.remove("flash"); void ed.offsetWidth; ed.classList.add("flash");
+      savedPing();
+    });
+
+    // atalhos de teclado
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && modalStack.length) { modalStack[modalStack.length - 1].close(); return; }
+      if ($("#app").hidden || modalStack.length || isTyping(document.activeElement) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        const i = VIEWS.indexOf(current);
+        go(VIEWS[(i + (e.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length]);
+      } else if (e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        ({ inicio: dayForm, dias: dayForm, momentos: () => momentForm(), cartinhas: letterForm, sonhos: () => $("#dreamInput")?.focus() })[current]();
+      }
+    });
+
+    // swipe entre seções no celular
+    let sx = 0, sy = 0;
+    const v = $("#view");
+    v.style.touchAction = "pan-y";
+    v.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    v.addEventListener("touchend", (e) => {
+      if (modalStack.length) return;
+      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        const i = VIEWS.indexOf(current);
+        go(VIEWS[(i + (dx < 0 ? 1 : VIEWS.length - 1)) % VIEWS.length]);
+      }
+    }, { passive: true });
+
+    // olhinhos dos mascotes grandes seguem o cursor
+    addEventListener("pointermove", (e) => {
+      if ($("#app").hidden) return;
+      $$("[data-look] .mascot").forEach((m) => Mascot.lookAt(m, e.clientX, e.clientY));
+    }, { passive: true });
+  }
+
+  /* ---------- boot ---------- */
+  function boot() {
+    Mascot.ensureDefs();
+    initDecor();
+    initLogin();
+    initEvents();
+    if (Auth.isSignedIn()) showApp(); else showLogin();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+})();
