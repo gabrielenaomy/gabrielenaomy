@@ -165,11 +165,120 @@ button { font: inherit; color: inherit; }
 .mascot.walking .m-leg-r { animation: walk-r .5s ease-in-out infinite; }
 
 /* Coraçõezinhos decorativos espalhados */
+/* =========================================================
+   Coraçõezinhos do fundo: poucos personagens, cada um diferente,
+   com braços (ombro + cotovelo) e pernas (quadril + joelho).
+   Sempre atrás do conteúdo. Só transform/opacity.
+   ========================================================= */
 .decor { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
-.decor .d { position: absolute; animation: bob 5s ease-in-out infinite; opacity: .55; }
-.decor .d .mascot { width: 100%; height: auto; }
-.stroller { position: fixed; bottom: 10px; left: 0; width: 54px; z-index: 2; pointer-events: none; animation: stroll 38s linear infinite; }
-.stroller .mascot { width: 100%; height: auto; }
+.decor .spot { position: absolute; width: var(--w, 96px); }
+.decor .spot-in { will-change: transform; }
+.critter { display: block; width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 6px 8px rgba(176, 17, 65, .14)); }
+.critter .j, .critter .c-balloon, .critter .c-a, .critter .c-b, .critter .c-pop, .critter .c-breathe,
+.critter .c-jump, .critter .c-groove, .critter .c-kissheart, .critter .c-shadow { transform-box: view-box; }
+.critter .c-blink { transform-box: fill-box; transform-origin: center; animation: c-blink 4.8s infinite; }
+.critter .c-z, .critter .c-note { transform-box: fill-box; transform-origin: center; }
+@keyframes c-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+
+/* 1 · acenando: ombro sobe e desce, cotovelo faz tchau */
+.c-wave .c-all { animation: c-bounce 2.4s ease-in-out infinite; }
+.c-wave .ra-u { animation: c-wave-shoulder 2.4s ease-in-out infinite; }
+.c-wave .ra-f { animation: c-wave-elbow 2.4s ease-in-out infinite; }
+.c-wave .la-u { animation: c-idle-arm 2.4s ease-in-out infinite; }
+@keyframes c-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes c-wave-shoulder { 0%, 100% { transform: rotate(6deg); } 15%, 60% { transform: rotate(-14deg); } }
+@keyframes c-wave-elbow { 0%, 70%, 100% { transform: rotate(0); } 15% { transform: rotate(-16deg); } 25% { transform: rotate(34deg); } 35% { transform: rotate(-16deg); } 45% { transform: rotate(34deg); } 55% { transform: rotate(-10deg); } }
+@keyframes c-idle-arm { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(8deg); } }
+
+/* 2 · balão: balança preso na mão, o braço acompanha */
+.c-balloon .c-all { animation: c-sway-soft 4s ease-in-out infinite; transform-box: view-box; transform-origin: 100px 160px; }
+.c-balloon .c-balloon { animation: c-balloon 3.2s ease-in-out infinite; }
+.c-balloon .la-f { animation: c-tug 3.2s ease-in-out infinite; }
+.c-balloon .ra-u { animation: c-idle-arm 4s ease-in-out infinite; }
+@keyframes c-sway-soft { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes c-balloon { 0%, 100% { transform: rotate(-12deg) translateY(0); } 50% { transform: rotate(10deg) translateY(-6px); } }
+@keyframes c-tug { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(8deg); } }
+
+/* 3 · casalzinho: se inclinam um para o outro e solta coração */
+.c-couple .c-a { animation: c-lean-a 3s ease-in-out infinite; }
+.c-couple .c-b { animation: c-lean-b 3s ease-in-out infinite; }
+.c-couple .c-hands { animation: c-hands 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.c-couple .c-pop { opacity: 0; animation: c-pop 3s ease-out infinite; }
+@keyframes c-lean-a { 0%, 100% { transform: rotate(0); } 40%, 60% { transform: rotate(7deg); } }
+@keyframes c-lean-b { 0%, 100% { transform: rotate(0); } 40%, 60% { transform: rotate(-7deg); } }
+@keyframes c-hands { 0%, 100% { transform: translateY(0); } 40%, 60% { transform: translateY(-3px); } }
+@keyframes c-pop { 0%, 40% { opacity: 0; transform: translateY(10px) scale(.2); } 50% { opacity: 1; transform: translateY(0) scale(1.2); } 60% { transform: translateY(-6px) scale(1); opacity: 1; } 90%, 100% { opacity: 0; transform: translateY(-34px) scale(.8); } }
+
+/* 4 · dorminhoco: respira e solta zzz */
+.c-sleep .c-breathe { animation: c-breathe 3.4s ease-in-out infinite; }
+.c-sleep .c-z { opacity: 0; animation: c-z 3.4s ease-out infinite; }
+.c-sleep .z2 { animation-delay: .6s; }
+.c-sleep .z3 { animation-delay: 1.2s; }
+@keyframes c-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.05, .96); } }
+@keyframes c-z { 0% { opacity: 0; transform: translate(-6px, 10px) scale(.6); } 25% { opacity: 1; } 80%, 100% { opacity: 0; transform: translate(8px, -16px) scale(1.1); } }
+
+/* 5 · pulando: agacha dobrando os joelhos, pula com os braços pra cima, aterrissa amassando */
+.c-hop .c-jump { animation: c-jump 1.9s cubic-bezier(.4, 0, .3, 1) infinite; }
+.c-hop .ll-t { animation: c-knee-t-l 1.9s ease-in-out infinite; }
+.c-hop .ll-s { animation: c-knee-s-l 1.9s ease-in-out infinite; }
+.c-hop .rl-t { animation: c-knee-t-r 1.9s ease-in-out infinite; }
+.c-hop .rl-s { animation: c-knee-s-r 1.9s ease-in-out infinite; }
+.c-hop .la-u { animation: c-hop-arm-l 1.9s ease-in-out infinite; }
+.c-hop .ra-u { animation: c-hop-arm-r 1.9s ease-in-out infinite; }
+.c-hop .la-f { animation: c-hop-fore-l 1.9s ease-in-out infinite; }
+.c-hop .ra-f { animation: c-hop-fore-r 1.9s ease-in-out infinite; }
+.c-hop .c-shadow { animation: c-hop-shadow 1.9s ease-in-out infinite; }
+@keyframes c-jump {
+  0%, 12% { transform: translateY(0) scale(1, 1); }
+  24% { transform: translateY(6px) scale(1.06, .93); }
+  40% { transform: translateY(-34px) scale(.95, 1.06); }
+  52% { transform: translateY(-40px) scale(1, 1); }
+  66% { transform: translateY(5px) scale(1.08, .9); }
+  76% { transform: translateY(-4px) scale(.98, 1.02); }
+  84%, 100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes c-knee-t-l { 0%, 12%, 84%, 100% { transform: rotate(0); } 24%, 66% { transform: rotate(32deg); } 40%, 52% { transform: rotate(-6deg); } }
+@keyframes c-knee-s-l { 0%, 12%, 84%, 100% { transform: rotate(0); } 24%, 66% { transform: rotate(-58deg); } 40%, 52% { transform: rotate(10deg); } }
+@keyframes c-knee-t-r { 0%, 12%, 84%, 100% { transform: rotate(0); } 24%, 66% { transform: rotate(-32deg); } 40%, 52% { transform: rotate(6deg); } }
+@keyframes c-knee-s-r { 0%, 12%, 84%, 100% { transform: rotate(0); } 24%, 66% { transform: rotate(58deg); } 40%, 52% { transform: rotate(-10deg); } }
+@keyframes c-hop-arm-l { 0%, 12%, 84%, 100% { transform: rotate(0); } 24% { transform: rotate(-30deg); } 40%, 56% { transform: rotate(128deg); } 66% { transform: rotate(20deg); } }
+@keyframes c-hop-arm-r { 0%, 12%, 84%, 100% { transform: rotate(0); } 24% { transform: rotate(30deg); } 40%, 56% { transform: rotate(-128deg); } 66% { transform: rotate(-20deg); } }
+@keyframes c-hop-fore-l { 0%, 12%, 84%, 100% { transform: rotate(0); } 40%, 56% { transform: rotate(22deg); } }
+@keyframes c-hop-fore-r { 0%, 12%, 84%, 100% { transform: rotate(0); } 40%, 56% { transform: rotate(-22deg); } }
+@keyframes c-hop-shadow { 0%, 12%, 84%, 100% { transform: scale(1); opacity: .16; } 24%, 66% { transform: scale(1.15); } 52% { transform: scale(.6); opacity: .07; } }
+
+/* 6 · dançando: rebola, braços alternam com cotovelo, perninha chuta */
+.c-dance .c-groove { animation: c-groove 1s ease-in-out infinite; }
+.c-dance .la-u { animation: c-dance-arm-l 2s ease-in-out infinite; }
+.c-dance .la-f { animation: c-dance-fore-l 2s ease-in-out infinite; }
+.c-dance .ra-u { animation: c-dance-arm-r 2s ease-in-out infinite; }
+.c-dance .ra-f { animation: c-dance-fore-r 2s ease-in-out infinite; }
+.c-dance .ll-t { animation: c-kick-l 2s ease-in-out infinite; }
+.c-dance .rl-t { animation: c-kick-r 2s ease-in-out infinite; }
+.c-dance .ll-s { animation: c-kick-s-l 2s ease-in-out infinite; }
+.c-dance .rl-s { animation: c-kick-s-r 2s ease-in-out infinite; }
+.c-dance .c-note { opacity: 0; animation: c-note 2s ease-out infinite; }
+.c-dance .n2 { animation-delay: 1s; }
+@keyframes c-groove { 0%, 100% { transform: rotate(-9deg) translateY(0); } 25%, 75% { transform: rotate(0) translateY(-5px); } 50% { transform: rotate(9deg) translateY(0); } }
+@keyframes c-dance-arm-l { 0%, 100% { transform: rotate(130deg); } 50% { transform: rotate(10deg); } }
+@keyframes c-dance-fore-l { 0%, 100% { transform: rotate(35deg); } 50% { transform: rotate(-30deg); } }
+@keyframes c-dance-arm-r { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(-130deg); } }
+@keyframes c-dance-fore-r { 0%, 100% { transform: rotate(30deg); } 50% { transform: rotate(-35deg); } }
+@keyframes c-kick-l { 0%, 50%, 100% { transform: rotate(0); } 25% { transform: rotate(35deg); } }
+@keyframes c-kick-s-l { 0%, 50%, 100% { transform: rotate(0); } 25% { transform: rotate(-40deg); } }
+@keyframes c-kick-r { 0%, 50%, 100% { transform: rotate(0); } 75% { transform: rotate(-35deg); } }
+@keyframes c-kick-s-r { 0%, 50%, 100% { transform: rotate(0); } 75% { transform: rotate(40deg); } }
+@keyframes c-note { 0% { opacity: 0; transform: translate(0, 8px) rotate(-10deg); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -24px) rotate(12deg); } }
+
+/* 7 · mandando beijo: mão na boca, joga o beijo, coração voa */
+.c-kiss .ra-u { animation: c-kiss-arm 3.2s ease-in-out infinite; }
+.c-kiss .ra-f { animation: c-kiss-fore 3.2s ease-in-out infinite; }
+.c-kiss .c-all { animation: c-kiss-lean 3.2s ease-in-out infinite; transform-box: view-box; transform-origin: 100px 160px; }
+.c-kiss .c-kissheart { opacity: 0; animation: c-kiss-fly 3.2s ease-out infinite; }
+@keyframes c-kiss-arm { 0%, 100% { transform: rotate(0); } 25%, 40% { transform: rotate(78deg); } 55% { transform: rotate(-35deg); } 75% { transform: rotate(-10deg); } }
+@keyframes c-kiss-fore { 0%, 100% { transform: rotate(0); } 25%, 40% { transform: rotate(70deg); } 55% { transform: rotate(-10deg); } }
+@keyframes c-kiss-lean { 0%, 100% { transform: rotate(0); } 25%, 40% { transform: rotate(-4deg); } 55% { transform: rotate(5deg); } }
+@keyframes c-kiss-fly { 0%, 48% { opacity: 0; transform: translate(0, 0) scale(.3); } 55% { opacity: 1; transform: translate(10px, -6px) scale(1); } 90%, 100% { opacity: 0; transform: translate(56px, -50px) scale(1.4) rotate(18deg); } }
 
 /* =========================================================
    APP SHELL
@@ -565,8 +674,6 @@ button { font: inherit; color: inherit; }
   .modal { padding: var(--s-6) var(--s-5); border-radius: var(--r-card); }
   .modal-root { align-items: end; padding: 8px; }
   .toasts { bottom: 92px; }
-  .stroller { display: none; }
-  .decor .d:nth-child(n+5) { display: none; }
   .view-head { margin-bottom: var(--s-8); }
   .section { margin-top: var(--s-16); }
   .login { padding: var(--s-6) 16px var(--s-12); }
@@ -574,6 +681,6 @@ button { font: inherit; color: inherit; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-mascot-float, .floor-shadow, .decor .d, .stroller, .mascot .m-eyes, .mascot.walking .m-leg-l, .mascot.walking .m-leg-r, .skeleton::after { animation: none !important; }
-  .stroller { display: none; }
+  /* os personagens do fundo continuam se mexendo de propósito (pedido do casal) */
+  .login-mascot-float, .floor-shadow, .mascot .m-eyes, .mascot.walking .m-leg-l, .mascot.walking .m-leg-r, .skeleton::after { animation: none !important; }
 }

@@ -307,16 +307,78 @@
   /* =========================================================
      DECORAÇÃO
      ========================================================= */
+  /*
+    Coraçõezinhos de fundo: POUCOS personagens, cada um diferente e
+    fazendo a sua coisa o tempo todo (js/critters.js + css).
+    - Lugares escolhidos a dedo nas margens, longe do texto, e
+      espalhados em altura (topo, meio, embaixo dos dois lados).
+    - Sempre atrás do conteúdo. Nenhum embaixo do menu do topo.
+    - Os olhinhos seguem o cursor; no computador eles se mexem um
+      pouquinho com o mouse.
+  */
+  const DECOR_LAYOUTS = {
+    // computador: 6 personagens, 3 de cada lado
+    wide: [
+      { c: "wave",    pos: "left:2px;top:19%" },
+      { c: "hop",     pos: "left:2px;top:50%" },
+      { c: "couple",  pos: "left:2px;bottom:3%", w: 1.35 },
+      { c: "balloon", pos: "right:2px;top:16%" },
+      { c: "dance",   pos: "right:2px;top:47%" },
+      { c: "kiss",    pos: "right:2px;bottom:3%" },
+    ],
+    // tablet: 4
+    mid: [
+      { c: "wave",    pos: "left:0;top:22%" },
+      { c: "couple",  pos: "left:0;bottom:3%", w: 1.35 },
+      { c: "balloon", pos: "right:0;top:18%" },
+      { c: "sleep",   pos: "right:0;bottom:4%" },
+    ],
+    // celular: o texto ocupa a largura toda, então só 1, no canto livre perto do topo
+    small: [
+      { c: "wave", pos: "right:-4px;top:70px" },
+    ],
+  };
+  let decorKey = "";
+  let decorMove = null;
+
   function initDecor() {
-    const spots = [
-      [3, 14, 44, -10, "feliz"], [92, 22, 36, 12, "apaixonado"], [6, 62, 30, 8, "rindo"],
-      [94, 70, 46, -8, "tranquilo"], [12, 88, 26, 14, "apaixonado"], [86, 46, 24, -14, "feliz"],
-      [48, 4, 22, 6, "rindo"], [70, 92, 30, -6, "apaixonado"],
-    ];
-    $("#decor").innerHTML = spots.map(([x, y, w, r, mood], i) =>
-      `<div class="d" style="left:${x}%;top:${y}%;width:${w}px;--rot:${r}deg;animation-delay:${-i * 0.7}s;animation-duration:${4.5 + (i % 3)}s">${M({ mood, soft: i % 2 === 1 })}</div>`).join("");
-    $("#stroller").innerHTML = M({ mood: "feliz", cls: "walking" });
+    if (!window.Critters) return;
+    const vw = innerWidth;
+    const key = vw >= 1100 ? "wide" : vw >= 720 ? "mid" : "small";
+    if (key === decorKey) return;
+    decorKey = key;
+    // cabem na margem lateral de verdade (o conteúdo tem até 1500px e 5vw de respiro)
+    const gutter = vw > 1500 ? (vw - 1500) / 2 + vw * 0.05 : vw * 0.05;
+    const fit = (w) => Math.round(Math.max(56, Math.min(w, gutter - 8)));
+    const base = key === "wide" ? fit(124) : key === "mid" ? 80 : 58;
+    $("#decor").innerHTML = DECOR_LAYOUTS[key].map((s) => {
+      const w = key === "wide" ? fit(base * (s.w || 1)) : Math.round(base * (s.w || 1));
+      return `<div class="spot" style="${s.pos};--w:${w}px"><div class="spot-in">${Critters[s.c]()}</div></div>`;
+    }).join("");
+
+    if (decorMove) window.removeEventListener("pointermove", decorMove);
+    if (!G || !FINE || REDUCE) return;
+    const spots = $$("#decor .spot-in").map((el, i) => ({
+      el, k: 8 + (i % 3) * 5,
+      x: G.quickTo(el, "x", { duration: 1.1, ease: "power3.out" }),
+      y: G.quickTo(el, "y", { duration: 1.1, ease: "power3.out" }),
+      svg: el.querySelector("svg"),
+    }));
+    let raf = 0, last = null;
+    decorMove = (e) => {
+      last = e;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const nx = last.clientX / innerWidth - 0.5, ny = last.clientY / innerHeight - 0.5;
+        spots.forEach((s) => { s.x(-nx * s.k); s.y(-ny * s.k); Mascot.lookAt(s.svg, last.clientX, last.clientY, 3); });
+      });
+    };
+    window.addEventListener("pointermove", decorMove, { passive: true });
   }
+
+  let decorTimer;
+  addEventListener("resize", () => { clearTimeout(decorTimer); decorTimer = setTimeout(initDecor, 250); });
 
   /* =========================================================
      LOGIN
