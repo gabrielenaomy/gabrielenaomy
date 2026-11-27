@@ -9,8 +9,8 @@ window.IDEAS = [
     group: "O essencial",
     intro: "Sem isso, o site ainda não é nosso de verdade.",
     items: [
-      { id: "fotos", title: "Fotos em cada dia", why: "Um dia sem foto é só metade da lembrança. Quero abrir a pasta e ver a gente.", needs: "supabase" },
-      { id: "sync", title: "Ver no meu celular o que você escreveu no seu", why: "Hoje cada aparelho guarda as suas coisas. Quero entrar e encontrar tudo que você salvou.", needs: "supabase" },
+      { id: "fotos", title: "Fotos em cada dia", why: "Um dia sem foto é só metade da lembrança. Quero abrir a pasta e ver a gente.", needs: "feito" },
+      { id: "sync", title: "Ver no meu celular o que você escreveu no seu", why: "Hoje cada aparelho guarda as suas coisas. Quero entrar e encontrar tudo que você salvou.", needs: "feito" },
       { id: "quem", title: "O site saber quem está usando", why: "Entrar e o site já saber que sou eu, sem eu ter que marcar “quem escreveu” toda vez.", needs: "supabase" },
       { id: "duas-versoes", title: "A minha versão do mesmo dia", why: "Você escreve como foi para você e eu escrevo como foi para mim, na mesma pasta.", needs: "site" },
       { id: "novidades", title: "Novidades desde a última vez que entrei", why: "Quero saber logo de cara se você escreveu um dia novo ou me deixou uma cartinha.", needs: "supabase" },

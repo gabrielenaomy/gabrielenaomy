@@ -144,6 +144,7 @@
       G.fromTo(box, { y: 40, scale: 0.94, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.7, ease: "elastic.out(1, 0.8)" });
     }
     onMount && onMount(box, api);
+    if (window.Photos) Photos.hydrate(box);
     const first = box.querySelector("[autofocus]") || box.querySelector("input, textarea, button:not([data-close])");
     setTimeout(() => first && first.focus({ preventScroll: true }), 30);
     return api;
@@ -163,8 +164,145 @@
     });
   }
 
-  const photoSoon = `<div class="field"><span class="label">Fotos</span>
-    <div class="dropzone is-disabled" aria-disabled="true">Fotos chegam em breve, quando a gente ligar o Supabase.</div></div>`;
+  /* =========================================================
+     FOTOS
+     ========================================================= */
+  const X_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
+  const photoImg = (p, cls = "") => `<img class="ph ${cls}" data-photo="${esc(p.path)}" alt="" loading="lazy" decoding="async" />`;
+  const thumbHTML = (p) => `<div class="thumb" data-path="${esc(p.path)}">${photoImg(p)}<button type="button" class="thumb-x" aria-label="Remover foto" data-thumb-remove>${X_ICON}</button></div>`;
+  const photoPaths = (item) => (item && item.photos ? item.photos.map((p) => p.path) : []);
+
+  function photoField(photos) {
+    if (!window.Photos || !Photos.available()) {
+      return `<div class="field"><span class="label">Fotos</span><div class="dropzone is-disabled" aria-disabled="true">As fotos funcionam quando a nuvem (Supabase) está ligada e você entrou com login.</div></div>`;
+    }
+    return `<div class="field"><span class="label">Fotos</span>
+      <div class="photo-field">
+        <div class="photo-thumbs">${photos.map(thumbHTML).join("")}</div>
+        <label class="photo-drop" data-photo-drop>
+          <input type="file" accept="image/*" multiple class="sr-only" data-photo-input />
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 8"/></svg>
+          <strong>Adicionar fotos</strong><span>toque, arraste ou cole aqui</span>
+        </label>
+      </div>
+      <p class="field-error" data-photo-err aria-live="polite"></p></div>`;
+  }
+
+  /** Liga o campo de fotos de um formulário. state = { photos, added, removed, pending } */
+  function wirePhotoField(box, state, folder, onChange) {
+    const input = box.querySelector("[data-photo-input]");
+    if (!input) return;
+    const thumbs = box.querySelector(".photo-thumbs");
+    const drop = box.querySelector("[data-photo-drop]");
+    const err = box.querySelector("[data-photo-err]");
+
+    async function handle(files) {
+      const list = [...files].filter((f) => /^image\//.test(f.type) || /\.(heic|heif)$/i.test(f.name)).slice(0, Math.max(0, 40 - state.photos.length));
+      if (!list.length) return;
+      err.textContent = "";
+      let added = 0;
+      const done = new Array(list.length); // mantém a ordem em que as fotos foram escolhidas
+      await Promise.all(list.map(async (file, idx) => {
+        const ph = document.createElement("div");
+        ph.className = "thumb uploading";
+        ph.innerHTML = `<span class="skeleton"></span>`;
+        thumbs.appendChild(ph);
+        state.pending++;
+        try {
+          const p = await Photos.upload(file, folder);
+          done[idx] = p;
+          state.added.push(p.path);
+          ph.outerHTML = thumbHTML(p);
+          Photos.hydrate(thumbs);
+          added++;
+        } catch (e) {
+          ph.remove();
+          err.textContent = e.message;
+        } finally {
+          state.pending--;
+        }
+      }));
+      input.value = "";
+      // só entram as que ainda não foram removidas enquanto subiam
+      done.filter((p) => p && state.added.includes(p.path)).forEach((p) => state.photos.push(p));
+      if (added && onChange) await onChange();
+    }
+
+    input.addEventListener("change", () => handle(input.files));
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); handle(e.dataTransfer.files); });
+    box.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files.length) { e.preventDefault(); handle(e.clipboardData.files); } });
+    thumbs.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-thumb-remove]");
+      if (!b) return;
+      const t = b.closest(".thumb");
+      const path = t.dataset.path;
+      state.photos = state.photos.filter((p) => p.path !== path);
+      if (state.added.includes(path)) { state.added = state.added.filter((x) => x !== path); Photos.remove([path]); }
+      else state.removed.push(path);
+      if (G && !REDUCE) G.to(t, { scale: 0.6, opacity: 0, duration: 0.25, ease: "power3.in", onComplete: () => t.remove() });
+      else t.remove();
+      onChange && onChange();
+    });
+  }
+
+  /** Visualizador de fotos em tela cheia. */
+  function lightbox(photos, start = 0, opts = {}) {
+    if (!photos.length) return;
+    let i = start;
+    openModal({
+      wide: true, label: "Fotos",
+      html: `<div class="lb">
+        <div class="lb-stage"><img class="lb-img" alt="" /></div>
+        <div class="lb-bar">
+          <button class="icon-btn" data-lb="-1" aria-label="Foto anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+          <span class="num lb-count" aria-live="polite"></span>
+          <button class="icon-btn" data-lb="1" aria-label="Próxima foto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+          <span class="spacer"></span>
+          ${opts.onDelete ? `<button class="btn btn-danger" data-lb-del>Excluir foto</button>` : ""}
+          <button class="btn btn-primary" data-close>Fechar</button>
+        </div></div>`,
+      onMount(box, api) {
+        box.classList.add("lb-modal");
+        const img = $(".lb-img", box), count = $(".lb-count", box);
+        const show = async (dir = 0) => {
+          count.textContent = `${i + 1} / ${photos.length}`;
+          $$("[data-lb]", box).forEach((b) => (b.disabled = photos.length < 2));
+          const url = (await Photos.urls([photos[i].path]))[photos[i].path];
+          if (!url) return;
+          img.src = url;
+          if (G && !REDUCE && dir) G.fromTo(img, { x: dir * 60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "elastic.out(1, 0.8)" });
+        };
+        const step = (d) => { if (photos.length < 2) return; i = (i + d + photos.length) % photos.length; show(d); };
+        box.addEventListener("click", (e) => { const b = e.target.closest("[data-lb]"); if (b) step(Number(b.dataset.lb)); });
+        box.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") { e.preventDefault(); step(1); } if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); } });
+        let sx = 0;
+        const stage = $(".lb-stage", box);
+        stage.style.touchAction = "pan-y";
+        stage.addEventListener("touchstart", (e) => (sx = e.touches[0].clientX), { passive: true });
+        stage.addEventListener("touchend", (e) => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); }, { passive: true });
+        const del = box.querySelector("[data-lb-del]");
+        if (del) del.addEventListener("click", async () => {
+          if (!(await confirmModal({ title: "Excluir esta foto?", text: "Ela some do site e da nuvem. Isso não dá para desfazer." }))) return;
+          const p = photos[i];
+          await opts.onDelete(p);
+          photos.splice(i, 1);
+          if (!photos.length) return api.close();
+          i = Math.min(i, photos.length - 1);
+          show();
+        });
+        show();
+      },
+    });
+  }
+
+  /** Atualiza a tela atual sem voltar para o topo. */
+  async function refresh() {
+    const y = scrollY;
+    await go(current);
+    window.scrollTo(0, y);
+  }
 
   /* =========================================================
      DECORAÇÃO
@@ -324,6 +462,7 @@
     el.innerHTML = `<div class="skeleton" style="min-height:240px"></div>`;
     try {
       await RENDER[view](el);
+      if (window.Photos) Photos.hydrate(el);
     } catch (err) {
       console.error(err);
       el.innerHTML = emptyState({ mood: "saudade", title: "Não consegui buscar as memórias", text: "Parece que a internet caiu ou a nuvem não respondeu. Tente de novo em alguns segundos.",
@@ -380,11 +519,11 @@
     return `<button class="folder" data-day="${d.id}" aria-label="Abrir o dia ${esc(fmtLong(d.date))}: ${esc(d.title)}">
       <div class="folder-tab" aria-hidden="true"></div>
       <div class="folder-body">
-        <div class="folder-cover" aria-hidden="true">${M({ mood: d.mood || "feliz" })}</div>
+        <div class="folder-cover" aria-hidden="true">${M({ mood: d.mood || "feliz" })}${d.photos?.length ? photoImg(d.photos[0], "cover-img") : ""}</div>
         <div class="folder-date"><span class="kicker">${esc(fmtShort(d.date))} · ${esc(fmtWeekday(d.date))}</span>${d.example ? `<span class="example-tag">Exemplo</span>` : ""}</div>
         <h3 class="h-card">${esc(d.title || "Um dia nosso")}</h3>
         ${d.text ? `<p class="excerpt">${esc(d.text)}</p>` : ""}
-        <div class="meta"><span class="dot ${d.author === "gabriel" ? "g" : d.author === "naomy" ? "n" : ""}">${esc(AUTHORS[d.author] || "Nós dois")}</span>${n ? `<span>${n} momento${n > 1 ? "s" : ""}</span>` : ""}</div>
+        <div class="meta"><span class="dot ${d.author === "gabriel" ? "g" : d.author === "naomy" ? "n" : ""}">${esc(AUTHORS[d.author] || "Nós dois")}</span>${n ? `<span>${n} momento${n > 1 ? "s" : ""}</span>` : ""}${d.photos?.length ? `<span>${d.photos.length} foto${d.photos.length > 1 ? "s" : ""}</span>` : ""}</div>
       </div></button>`;
   }
 
@@ -841,7 +980,9 @@
     const day = m.dayId && days.find((d) => d.id === m.dayId);
     const cat = CATS[m.category] || CATS.simples;
     return `<article class="moment" data-anim data-moment="${m.id}">
-      <div class="polaroid" aria-hidden="true">${M({ mood: cat.mood, soft: m.category === "simples" })}</div>
+      ${m.photos?.length
+        ? `<button class="polaroid has-photo" data-mlight="${m.id}" aria-label="Ver ${m.photos.length} foto${m.photos.length > 1 ? "s" : ""} de ${esc(m.title)}">${M({ mood: cat.mood })}${photoImg(m.photos[0], "cover-img")}${m.photos.length > 1 ? `<span class="ph-count num">+${m.photos.length - 1}</span>` : ""}</button>`
+        : `<div class="polaroid" aria-hidden="true">${M({ mood: cat.mood, soft: m.category === "simples" })}</div>`}
       <div class="moment-head">
         <span class="kicker">${esc(cat.label)}${m.date ? " · " + esc(fmtShort(m.date)) : ""}</span>
         <button class="fav" aria-pressed="${!!m.favorite}" aria-label="${m.favorite ? "Tirar dos favoritos" : "Favoritar"}" data-fav="${m.id}"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-8.8C1.5 7.7 3.6 4.5 7 4.5c2 0 3.4 1.2 5 3 1.6-1.8 3-3 5-3 3.4 0 5.5 3.2 4 6.7C19 15.6 12 20 12 20Z"/></svg></button>
@@ -916,9 +1057,13 @@
 
   /* ---------- Dia ---------- */
   async function dayForm(existing = null, presetDate = null) {
-    const d = existing || { date: presetDate || todayISO(), mood: "feliz", author: "nos", title: "", text: "" };
+    const d = { ...(existing || { date: presetDate || todayISO(), mood: "feliz", author: "nos", title: "", text: "" }) };
+    d.id = d.id || Photos.newId();
+    const ph = { photos: [...(d.photos || [])], added: [], removed: [], pending: 0 };
+    let saved = false;
     openModal({
       label: existing ? "Editar dia" : "Novo dia",
+      onClose() { if (!saved) Photos.remove(ph.added); },
       html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar pasta" : "Nova pasta"}</span><h2 class="h-page">${existing ? "Ajustar este dia" : "Como foi o dia?"}</h2></div>
         <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <form class="modal-form" id="f" novalidate>
@@ -929,22 +1074,24 @@
           ${moodPicker(d.mood)}
           ${authorPicker(d.author)}
           <div class="field"><label class="label" for="fText">O que aconteceu</label><textarea class="textarea" id="fText" placeholder="Conta tudo: onde estavam, o que comeram, do que riram…">${esc(d.text)}</textarea></div>
-          ${photoSoon}
+          ${photoField(ph.photos)}
           <p class="field-error" id="fErr"></p>
           <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Criar pasta"} <span class="arrow" aria-hidden="true">›</span></button></div>
         </form>`,
       onMount(box, api) {
         wireRadios(box);
+        wirePhotoField(box, ph, `dias/${d.id}`);
         $("#f", box).addEventListener("submit", (e) => {
           e.preventDefault();
           guard(async () => {
             const date = $("#fDate", box).value;
             if (!date) { $("#fErr", box).textContent = "Escolha a data do dia."; return; }
+            if (ph.pending) { $("#fErr", box).textContent = "Espere as fotos terminarem de subir."; return; }
             const days = await Store.list("days");
             const clash = days.find((x) => x.date === date && x.id !== d.id);
             if (clash) {
               api.close();
-              toast("Esse dia já tem uma pasta. Abri ela para você.", { mood: "rindo" });
+              toast(ph.added.length ? "Esse dia já tem uma pasta. Abri ela: adicione as fotos por lá." : "Esse dia já tem uma pasta. Abri ela para você.", { mood: "rindo" });
               setTimeout(() => dayDetail(clash.id), 320);
               return;
             }
@@ -954,7 +1101,10 @@
               text: $("#fText", box).value.trim(),
               mood: box.querySelector("[data-mood][aria-checked=true]")?.dataset.mood || "feliz",
               author: box.querySelector('[data-pick="author"][aria-checked=true]')?.dataset.val || "nos",
+              photos: ph.photos,
             });
+            saved = true;
+            Photos.remove(ph.removed);
             api.close();
             savedPing();
             toast(existing ? "Dia atualizado." : "Pasta criada. Que dia bom!", { mood: row.mood });
@@ -970,9 +1120,10 @@
     const d = await Store.get("days", id);
     if (!d) return;
     const moments = (await Store.list("moments")).filter((m) => m.dayId === id);
+    let dirty = false;
     openModal({
       wide: true, label: `Dia ${fmtLong(d.date)}`,
-      html: `<div class="day-detail-cover" aria-hidden="true">${M({ mood: d.mood || "feliz" })}</div>
+      html: `<div class="day-detail-cover ${d.photos?.length ? "has-photo" : ""}" aria-hidden="true">${M({ mood: d.mood || "feliz" })}${d.photos?.length ? photoImg(d.photos[0], "cover-img") : ""}</div>
         <div class="modal-head"><div>
           <span class="kicker">${esc(fmtLong(d.date))} · ${esc(AUTHORS[d.author] || "Nós dois")}${d.example ? " · Exemplo" : ""}</span>
           <h2 class="h-page"><span class="inline-title" contenteditable="true" spellcheck="true" role="textbox" aria-label="Título do dia (clique para editar)" id="dTitle">${esc(d.title)}</span></h2>
@@ -985,9 +1136,49 @@
           ${moments.length ? `<div class="sub-list">${moments.map((m) => `<div class="sub-item">${M({ mood: (CATS[m.category] || CATS.simples).mood, arms: false })}<div><strong style="color:var(--text)">${esc(m.title)}</strong><div class="small subtle">${esc((CATS[m.category] || CATS.simples).label)}</div></div></div>`).join("")}</div>`
             : `<p class="small muted">Nenhum momento ligado a este dia ainda.</p>`}
         </div>
-        <div style="margin-top:32px">${photoSoon}</div>
+        <div style="margin-top:40px" id="dPhotos"></div>
         <div class="modal-foot"><button class="btn btn-danger" id="dDel">Excluir dia</button><span class="spacer"></span><button class="btn btn-secondary" id="dEdit">Editar</button><button class="btn btn-primary" data-close>Fechar</button></div>`,
+      onClose() { if (dirty) refresh(); },
       onMount(box, api) {
+        /* galeria do dia: adicionar direto aqui, ver em tela cheia, excluir */
+        const wrap = $("#dPhotos", box);
+        const drawGallery = () => {
+          const ps = d.photos || [];
+          wrap.innerHTML = `<div class="section-head" style="margin-bottom:12px"><span class="kicker">Fotos deste dia${ps.length ? ` · ${ps.length}` : ""}</span></div>
+            ${ps.length ? `<div class="gallery">${ps.map((p, i) => `<button class="g-item" data-gi="${i}" aria-label="Ver foto ${i + 1} de ${ps.length}">${photoImg(p)}</button>`).join("")}</div>` : ""}
+            ${photoField([])}`;
+          const st = { photos: [...ps], added: [], removed: [], pending: 0 };
+          wirePhotoField(wrap, st, `dias/${d.id}`, async () => {
+            d.photos = st.photos;
+            await Store.upsert("days", d);
+            dirty = true;
+            savedPing();
+            toast("Fotos guardadas na pasta.", { mood: "apaixonado" });
+            drawGallery();
+          });
+          const thumbs = wrap.querySelector(".photo-thumbs");
+          if (thumbs) thumbs.innerHTML = ""; // as fotos já aparecem na galeria acima
+          wrap.querySelector(".field > .label")?.remove(); // o título "Fotos deste dia" já basta
+          Photos.hydrate(wrap);
+        };
+        wrap.addEventListener("click", (e) => {
+          const g = e.target.closest("[data-gi]");
+          if (!g) return;
+          lightbox([...(d.photos || [])], Number(g.dataset.gi), {
+            async onDelete(p) {
+              d.photos = (d.photos || []).filter((x) => x.path !== p.path);
+              await Store.upsert("days", d);
+              await Photos.remove([p.path]);
+              dirty = true;
+              savedPing();
+              drawGallery();
+              const cover = $(".day-detail-cover", box);
+              if (cover && !d.photos.length) cover.querySelector(".cover-img")?.remove();
+            },
+          });
+        });
+        drawGallery();
+
         const t = $("#dTitle", box);
         t.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); t.blur(); } });
         t.addEventListener("blur", async () => {
@@ -1007,6 +1198,8 @@
           if (!ok) return;
           for (const m of moments) await Store.upsert("moments", { ...m, dayId: null });
           await Store.remove("days", d.id);
+          await Photos.remove(photoPaths(d));
+          dirty = false;
           api.close();
           savedPing();
           toast("Dia excluído.", { mood: "saudade" });
@@ -1019,9 +1212,13 @@
   /* ---------- Momento ---------- */
   async function momentForm(existing = null, day = null) {
     const days = [...(await Store.list("days"))].sort((a, b) => b.date.localeCompare(a.date));
-    const m = existing || { title: "", date: day ? day.date : todayISO(), category: "romantico", dayId: day ? day.id : null, text: "", favorite: false };
+    const m = { ...(existing || { title: "", date: day ? day.date : todayISO(), category: "romantico", dayId: day ? day.id : null, text: "", favorite: false }) };
+    m.id = m.id || Photos.newId();
+    const ph = { photos: [...(m.photos || [])], added: [], removed: [], pending: 0 };
+    let saved = false;
     openModal({
       label: existing ? "Editar momento" : "Novo momento",
+      onClose() { if (!saved) Photos.remove(ph.added); },
       html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar" : "Novo momento"}</span><h2 class="h-page">${existing ? "Ajustar momento" : "Guardar para sempre"}</h2></div>
         <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <form class="modal-form" id="f" novalidate>
@@ -1033,11 +1230,12 @@
           </div>
           ${authorPicker(m.category, "Categoria", Object.fromEntries(Object.entries(CATS).map(([k, v]) => [k, v.label])), "category")}
           <div class="field"><label class="label" for="mText">Detalhes</label><textarea class="textarea" id="mText" placeholder="O que fez esse momento ser especial?">${esc(m.text)}</textarea></div>
-          ${photoSoon}
+          ${photoField(ph.photos)}
           <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Guardar momento"} <span class="arrow" aria-hidden="true">›</span></button></div>
         </form>`,
       onMount(box, api) {
         wireRadios(box);
+        wirePhotoField(box, ph, `momentos/${m.id}`);
         const dateI = $("#mDate", box), dayS = $("#mDay", box);
         dateI.addEventListener("change", () => { const match = days.find((d) => d.date === dateI.value); if (match) dayS.value = match.id; });
         dayS.addEventListener("change", () => { const d = days.find((x) => x.id === dayS.value); if (d) dateI.value = d.date; });
@@ -1046,10 +1244,14 @@
           guard(async () => {
             const title = $("#mTitle", box).value.trim();
             if (!title) { $("#mErr", box).textContent = "Dê um nome para o momento."; $("#mTitle", box).focus(); return; }
+            if (ph.pending) { $("#mErr", box).textContent = "Espere as fotos terminarem de subir."; return; }
             await Store.upsert("moments", {
               ...m, title, date: dateI.value, dayId: dayS.value || null, text: $("#mText", box).value.trim(),
               category: box.querySelector('[data-pick="category"][aria-checked=true]')?.dataset.val || "simples",
+              photos: ph.photos,
             });
+            saved = true;
+            Photos.remove(ph.removed);
             api.close();
             savedPing();
             toast(existing ? "Momento atualizado." : "Momento guardado.", { mood: "apaixonado" });
@@ -1215,6 +1417,7 @@
         const m = await Store.get("moments", dm.dataset.delMoment);
         if (!(await confirmModal({ title: `Excluir “${m.title}”?`, text: "Esse momento vai sumir e isso não dá para desfazer." }))) return;
         await Store.remove("moments", m.id);
+        await Photos.remove(photoPaths(m));
         savedPing();
         return go("momentos");
       }
@@ -1244,6 +1447,21 @@
         const bothEl = $$(".idea-summary [data-count]")[1];
         if (bothEl) countUp(bothEl, Object.values(votes).filter((v) => v.length === 2).length, 0.6);
         return;
+      }
+
+      const ml = t.closest("[data-mlight]");
+      if (ml) {
+        const m = await Store.get("moments", ml.dataset.mlight);
+        if (!m) return;
+        return lightbox([...(m.photos || [])], 0, {
+          async onDelete(p) {
+            m.photos = (m.photos || []).filter((x) => x.path !== p.path);
+            await Store.upsert("moments", m);
+            await Photos.remove([p.path]);
+            savedPing();
+            refresh();
+          },
+        });
       }
 
       const env = t.closest("[data-letter]");

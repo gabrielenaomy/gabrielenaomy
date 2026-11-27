@@ -19,4 +19,4 @@ Site estático (HTML + CSS + JS clássico, sem build). GSAP 3.12.5 via cdnjs. Fo
 - Toda leitura e escrita passa por `Store` (`js/store.js`). Para trocar de backend, troque o adaptador e não mexa na interface.
 - O repositório é público: nunca coloque o e-mail, a senha ou chaves `service_role` no código. O login guarda só um hash PBKDF2.
 - Itens de demonstração têm `example: true` e aparecem marcados como "Exemplo".
-- Fotos ficam em "em breve" (`.dropzone.is-disabled`) até o Supabase Storage ser ligado.
+- As fotos usam o bucket privado `fotos` (`supabase/storage.sql`) e passam sempre por `Photos` (`js/photos.js`). Os itens guardam `photos: [{ path, w, h }]`. Para mostrar uma foto, use `<img data-photo="path">`, e `Photos.hydrate()` preenche os links temporários. Ao excluir um item, apague as fotos dele.

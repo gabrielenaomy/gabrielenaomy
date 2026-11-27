@@ -27,7 +27,7 @@ No celular, também dá para deslizar o dedo para os lados e trocar de seção.
 Enquanto `js/config.js` estiver vazio, os dados ficam **no navegador de cada aparelho** (localStorage), e o que for salvo no seu celular não aparece no computador.
 Com o Supabase ligado (veja abaixo), tudo vai para a nuvem e os dois veem as mesmas memórias.
 
-As fotos ainda estão marcadas como "em breve", à espera do Supabase Storage.
+As fotos ficam no Supabase Storage, num espaço privado chamado `fotos`. Elas só funcionam com a nuvem ligada.
 
 ## Segurança (importante)
 
@@ -76,8 +76,21 @@ Para saber se deu certo, veja o fim do resumo no Início: **"Salvando na nuvem"*
 - **"Esse usuário ainda não foi confirmado"**: faltou marcar Auto Confirm User. Em Users, abra o usuário e confirme.
 - **"Não consegui buscar as memórias"**: as tabelas não foram criadas (refaça o passo 1) ou a internet caiu.
 
-### Depois disso
-- **Fotos**: o próximo passo é um bucket privado no Supabase Storage.
+### Fotos
+
+**7. Criar o espaço das fotos.** No **SQL Editor**, abra outra **New query**, cole o conteúdo de `supabase/storage.sql` e clique em **Run**.
+Isso cria o bucket **privado** `fotos` e libera ver, enviar e apagar fotos só para quem fez login.
+
+Como funciona:
+- **Onde adicionar:** no formulário do dia ou do momento ("Adicionar fotos"), ou direto dentro da pasta do dia. Dá para tocar, arrastar ou colar a imagem.
+- **Tamanho:** antes de enviar, o site reduz a foto no próprio aparelho (lado maior de até 1600px). Uma foto de celular vira algo em torno de 200 a 400 KB.
+- **Privacidade:** nenhuma foto tem link público. Para mostrar, o site pede um link temporário de 1 hora.
+- **Organização:** as fotos de cada dia ficam em `dias/<id do dia>/` e as de cada momento em `momentos/<id do momento>/`.
+- **Exclusão:** excluir uma foto, um dia ou um momento apaga também os arquivos da nuvem.
+
+Se aparecer "O espaço de fotos ainda não foi criado", falta rodar o passo 7.
+
+### Outros detalhes
 - **Login**: com a nuvem ligada, quem confere a senha é o Supabase. O hash em `js/auth.js` só é usado enquanto `js/config.js` estiver vazio.
 
 ## Estrutura
@@ -89,6 +102,8 @@ css/app.css       componentes (usa só os tokens)
 js/mascot.js      o mascote Coraçãozinho (SVG com humores)
 js/config.js      URL e chave pública do Supabase
 js/cloud.js       liga o Supabase e envia os dados deste aparelho
+js/photos.js      reduz, envia, mostra e apaga fotos (Supabase Storage)
+supabase/storage.sql  bucket privado das fotos e regras de acesso
 js/store.js       camada de dados (localStorage ou Supabase)
 js/auth.js        verificação do login
 supabase/schema.sql  tabelas e regras de acesso do banco
