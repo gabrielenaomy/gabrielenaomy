@@ -22,7 +22,7 @@
     conquista: { label: "Conquista", mood: "feliz" },
     simples: { label: "Coisa simples", mood: "tranquilo" },
   };
-  const VIEWS = ["inicio", "dias", "calendario", "momentos", "cartinhas", "sonhos", "ideias"];
+  const VIEWS = ["inicio", "dias", "calendario", "primeiras", "momentos", "cartinhas", "sonhos", "ideias"];
   let calMonth = null; // "AAAA-MM"
   let ideasSort = "tema";
 
@@ -650,6 +650,7 @@
           <div class="stat" data-anim><button data-go="cartinhas"><span class="num" data-count="${letters.length}">0</span><span class="label">Cartinhas</span></button></div>
           <div class="stat" data-anim><button data-go="sonhos"><span class="num"><span data-count="${doneDreams}">0</span><span class="subtle" style="font-size:.5em"> / ${dreams.length}</span></span><span class="label">Sonhos realizados</span></button></div>
           <p class="storage-status small subtle ${onCloud ? "on" : ""}">${onCloud ? "Salvando na nuvem: os dois veem tudo, em qualquer aparelho." : "Salvando só neste aparelho. Ligue o Supabase para os dois verem tudo."}</p>
+          <button class="link-btn ideas-link" data-go="ideias">O que ainda falta no site ›</button>
         </section>
 
         <section class="section">
@@ -750,14 +751,15 @@
     async cartinhas(el) {
       const all = await Store.list("letters");
       const list = [...all].sort((a, b) => (b.date || "").localeCompare(a.date || ""))
-        .filter((l) => letterFilter === "todas" || l.from === letterFilter);
+        .filter((l) => letterFilter === "todas" || (letterFilter === "trancadas" ? isLocked(l) : l.from === letterFilter));
+      const lockedCount = all.filter(isLocked).length;
       el.innerHTML = head({
         kicker: "Correio do coração", l1: "Palavras", l2: "que ficam.",
-        text: "Escreva uma cartinha para o outro. Ela fica fechada no envelope até alguém abrir.",
+        text: "Escreva uma cartinha para o outro. Se quiser, tranque o envelope para abrir só num dia especial.",
         actions: `<button class="btn btn-primary" data-act="new-letter">Escrever cartinha <span class="arrow" aria-hidden="true">›</span></button>`,
       }) + (all.length ? `
         <div class="filters" role="group" aria-label="Filtrar cartinhas" data-anim>
-          ${[["todas", "Todas"], ["gabriel", "Do Gabriel"], ["naomy", "Da Naomy"]].map(([k, l]) => `<button class="choice" data-lfilter="${k}" aria-pressed="${letterFilter === k}">${l}</button>`).join("")}
+          ${[["todas", "Todas"], ["gabriel", "Do Gabriel"], ["naomy", "Da Naomy"], ...(lockedCount ? [["trancadas", `Trancadas · ${lockedCount}`]] : [])].map(([k, l]) => `<button class="choice" data-lfilter="${k}" aria-pressed="${letterFilter === k}">${l}</button>`).join("")}
         </div>
         ${list.length ? `<div class="letters">${list.map(envelope).join("")}</div>`
           : emptyState({ mood: "saudade", title: "Nenhuma cartinha aqui ainda", text: "Que tal ser o primeiro a escrever?", actions: `<button class="btn btn-primary" data-act="new-letter">Escrever agora <span class="arrow" aria-hidden="true">›</span></button>` })}`
@@ -814,6 +816,112 @@
       });
     },
   };
+
+  /* ---------------- PRIMEIRAS VEZES ----------------
+     Usa os momentos da categoria "primeira" (não precisa de tabela nova
+     no Supabase, e eles continuam aparecendo em Momentos também). */
+  const FIRST_IDEAS = ["Primeiro encontro", "Primeiro beijo", "Primeira viagem", "Primeiro “eu te amo”", "Primeiro filme juntos", "Primeiro presente"];
+
+  /** Diferença em anos, meses e dias entre duas datas ISO (a ≤ b). */
+  function ymd(aISO, bISO) {
+    const a = parseISO(aISO), b = parseISO(bISO);
+    let y = b.getFullYear() - a.getFullYear(), m = b.getMonth() - a.getMonth(), d = b.getDate() - a.getDate();
+    if (d < 0) { m--; d += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
+    if (m < 0) { y--; m += 12; }
+    return { y, m, d };
+  }
+  function fmtYmd({ y, m, d }) {
+    const parts = [];
+    if (y) parts.push(`${y} ${y === 1 ? "ano" : "anos"}`);
+    if (m) parts.push(`${m} ${m === 1 ? "mês" : "meses"}`);
+    if (d || !parts.length) parts.push(`${d} ${d === 1 ? "dia" : "dias"}`);
+    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " e " + parts[parts.length - 1] : parts[0];
+  }
+
+  RENDER.primeiras = async function (el) {
+    const [moments, days] = await Promise.all([Store.list("moments"), Store.list("days")]);
+    const today = todayISO();
+    const firsts = moments.filter((m) => m.category === "primeira" && m.date).sort((a, b) => b.date.localeCompare(a.date));
+    const past = firsts.filter((f) => f.date <= today);
+    const oldest = past[past.length - 1];
+
+    const card = (f) => {
+      const future = f.date > today;
+      const n = Math.abs(daysBetween(f.date, today));
+      const day = days.find((d) => d.date === f.date);
+      return `<article class="first" data-anim>
+        <div class="first-count">
+          <span class="num first-n" data-count="${n}">0</span>
+          <span class="first-unit">${future ? (n === 1 ? "dia para" : "dias para") : n === 1 ? "dia atrás" : "dias atrás"}</span>
+        </div>
+        <div class="first-body">
+          <span class="kicker">${esc(fmtLong(f.date))}${f.example ? " · Exemplo" : ""}</span>
+          <h3 class="h-card">${esc(f.title)}</h3>
+          <p class="first-since">${future ? `Falta${n === 1 ? "" : "m"} ${fmtYmd(ymd(today, f.date))}.` : n === 0 ? "Foi hoje!" : `Faz ${fmtYmd(ymd(f.date, today))}.`}</p>
+          ${f.text ? `<p class="small muted first-text">${esc(f.text)}</p>` : ""}
+          <div class="moment-actions">
+            ${day ? `<button class="btn btn-ghost" data-day="${day.id}">Abrir o dia</button>` : ""}
+            <button class="btn btn-ghost" data-edit-first="${f.id}">Editar</button>
+            <button class="btn btn-ghost" data-del-moment="${f.id}">Excluir</button>
+          </div>
+        </div>
+        <div class="first-mascot" aria-hidden="true">${M({ mood: future ? "tranquilo" : "apaixonado", arms: false })}</div>
+      </article>`;
+    };
+
+    el.innerHTML = head({
+      kicker: "Primeiras vezes", l1: "Quanto tempo faz", l2: "desde a primeira vez.",
+      text: "Guardem cada primeira vez com a data. O site conta sozinho quantos dias já se passaram, e a conta muda todo dia.",
+      actions: `<button class="btn btn-primary" data-act="new-first">Nova primeira vez <span class="arrow" aria-hidden="true">›</span></button>`,
+    }) + (firsts.length ? `
+      <div class="first-summary" data-anim>
+        <div><span class="num" data-count="${firsts.length}">0</span><span class="label">${firsts.length === 1 ? "Primeira vez" : "Primeiras vezes"}</span></div>
+        ${oldest ? `<div><span class="num" data-count="${daysBetween(oldest.date, today)}">0</span><span class="label">Dias desde a mais antiga</span></div>` : ""}
+      </div>
+      <div class="firsts">${firsts.map(card).join("")}</div>
+      <div class="first-ideas" data-anim><span class="label">Mais ideias</span><div class="choices">
+        ${FIRST_IDEAS.filter((t) => !firsts.some((f) => f.title.toLowerCase() === t.toLowerCase())).map((t) => `<button class="choice" data-first-idea="${esc(t)}">${esc(t)}</button>`).join("")}
+      </div></div>`
+    : `<div class="empty" data-anim>${M({ mood: "apaixonado" })}<h3 class="h-card">Qual foi a primeira vez de vocês?</h3>
+        <p>Escolha uma ideia ou escreva a sua. Depois é só colocar a data, e o site conta os dias.</p>
+        <div class="choices" style="justify-content:center;margin-bottom:24px">${FIRST_IDEAS.map((t) => `<button class="choice" data-first-idea="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+        <div class="row"><button class="btn btn-primary" data-act="new-first">Escrever a minha <span class="arrow" aria-hidden="true">›</span></button></div></div>`);
+  };
+
+  async function firstForm(existing = null, presetTitle = "") {
+    const days = await Store.list("days");
+    const f = { ...(existing || { title: presetTitle, date: "", text: "", category: "primeira", favorite: false }) };
+    openModal({
+      label: existing ? "Editar primeira vez" : "Nova primeira vez",
+      html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar" : "Primeira vez"}</span><h2 class="h-page">${existing ? "Ajustar" : "Quando foi?"}</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar">${X_ICON}</button></div>
+        <form class="modal-form" id="f" novalidate>
+          <div class="field"><label class="label" for="pTitle">A primeira vez</label><input class="input" id="pTitle" value="${esc(f.title)}" list="pIdeas" maxlength="80" placeholder="Ex.: primeira viagem" ${presetTitle ? "" : "autofocus"} />
+            <datalist id="pIdeas">${FIRST_IDEAS.map((t) => `<option value="${esc(t)}"></option>`).join("")}</datalist></div>
+          <div class="field"><label class="label" for="pDate">Data</label><input class="input" type="date" id="pDate" value="${esc(f.date)}" ${presetTitle ? "autofocus" : ""} /></div>
+          <div class="field"><label class="label" for="pText">Como foi (opcional)</label><textarea class="textarea" id="pText" style="min-height:110px" placeholder="Um detalhe para nunca esquecer…">${esc(f.text || "")}</textarea></div>
+          <p class="field-error" id="pErr"></p>
+          <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Guardar"} <span class="arrow" aria-hidden="true">›</span></button></div>
+        </form>`,
+      onMount(box, api) {
+        $("#f", box).addEventListener("submit", (e) => {
+          e.preventDefault();
+          guard(async () => {
+            const title = $("#pTitle", box).value.trim(), date = $("#pDate", box).value;
+            if (!title) { $("#pErr", box).textContent = "Escreva qual foi a primeira vez."; $("#pTitle", box).focus(); return; }
+            if (!date) { $("#pErr", box).textContent = "Escolha a data."; $("#pDate", box).focus(); return; }
+            const day = days.find((d) => d.date === date);
+            await Store.upsert("moments", { ...f, category: "primeira", title, date, text: $("#pText", box).value.trim(), dayId: f.dayId || (day ? day.id : null) });
+            api.close();
+            savedPing();
+            toast(existing ? "Atualizado." : "Primeira vez guardada.", { mood: "apaixonado" });
+            if (!existing) burst(innerWidth / 2, innerHeight / 2);
+            go(current === "momentos" ? "momentos" : "primeiras");
+          });
+        });
+      },
+    });
+  }
 
   /* ---------------- LINHA DO TEMPO: índice "ir para" ---------------- */
   let tlOrder = "desc";
@@ -1142,15 +1250,55 @@
     </article>`;
   }
 
+  /* ---------- cartinhas trancadas até um dia especial ---------- */
+  const LOCK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+  const isLocked = (l) => !!(l && l.unlockAt && l.unlockAt > todayISO());
+  const daysUntil = (iso) => daysBetween(todayISO(), iso);
+  const whenText = (n) => (n === 1 ? "amanhã" : `em ${n} dias`);
+
   function envelope(l) {
-    return `<div data-anim><button class="envelope" data-letter="${l.id}" aria-label="Abrir cartinha de ${esc(AUTHORS[l.from])} para ${esc(AUTHORS[l.to])}: ${esc(l.title)}">
+    const locked = isLocked(l);
+    const n = locked ? daysUntil(l.unlockAt) : 0;
+    const label = locked
+      ? `Cartinha trancada de ${AUTHORS[l.from]}: abre ${whenText(n)}${l.unlockLabel ? `, ${l.unlockLabel}` : ""}`
+      : `Abrir cartinha de ${AUTHORS[l.from]} para ${AUTHORS[l.to]}: ${l.title}`;
+    return `<div data-anim><button class="envelope ${locked ? "locked" : ""}" data-letter="${l.id}" aria-label="${esc(label)}">
       <span class="env-back" style="z-index:0"></span>
-      <span class="env-letter" style="z-index:1"><span class="kicker">${esc(fmtShort(l.date))}</span><span class="h-card" style="display:block;margin-top:8px">${esc(l.title || "Para você")}</span><p>${esc(l.text)}</p></span>
+      <span class="env-letter" style="z-index:1"><span class="kicker">${esc(fmtShort(l.date))}</span><span class="h-card" style="display:block;margin-top:8px">${esc(l.title || "Para você")}</span><p>${locked ? "Só abre no dia certo." : esc(l.text)}</p></span>
       <span class="env-front" style="z-index:2"><svg viewBox="0 0 300 200" preserveAspectRatio="none"><path d="M0 0 L150 118 L300 0 L300 200 L0 200 Z" style="fill:var(--brand-100)"/><path d="M0 200 L150 115 L300 200" fill="none" style="stroke:var(--brand-200)" stroke-width="2"/></svg></span>
       <span class="env-flap"><svg viewBox="0 0 300 116" preserveAspectRatio="none"><path d="M0 0 H300 L150 116 Z" style="fill:var(--brand-400)"/></svg></span>
-      <span class="env-seal">${M({ mood: "apaixonado", arms: false })}</span>
-      <span class="env-meta">De ${esc(AUTHORS[l.from])} · para ${esc(AUTHORS[l.to])}${l.example ? " · Exemplo" : ""}</span>
+      <span class="env-seal">${locked ? `<span class="env-lock">${LOCK_ICON}</span>` : M({ mood: "apaixonado", arms: false })}</span>
+      ${locked ? `<span class="env-until"><span class="num">${n}</span><span>${n === 1 ? "dia" : "dias"}</span></span>` : ""}
+      <span class="env-meta">${locked
+        ? `Abre ${esc(fmtShort(l.unlockAt))}${l.unlockLabel ? ` · ${esc(l.unlockLabel)}` : ""}`
+        : `De ${esc(AUTHORS[l.from])} · para ${esc(AUTHORS[l.to])}${l.unlockLabel ? ` · ${esc(l.unlockLabel)}` : ""}${l.example ? " · Exemplo" : ""}`}</span>
     </button></div>`;
+  }
+
+  /** Cartinha ainda trancada: mostra quanto falta, sem revelar o texto. */
+  function lockedLetter(btn, l) {
+    if (G && !REDUCE) G.fromTo(btn, { x: 0 }, { keyframes: { x: [-8, 7, -5, 3, 0] }, duration: 0.45, ease: "power2.out" });
+    const n = daysUntil(l.unlockAt);
+    openModal({
+      label: "Cartinha trancada",
+      html: `<div class="modal-head"><div><span class="kicker">Cartinha trancada · de ${esc(AUTHORS[l.from])}</span><h2 class="h-page">${esc(l.title)}</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar">${X_ICON}</button></div>
+        <div class="lock-count">
+          <div class="lock-ico">${LOCK_ICON}</div>
+          <div><span class="num lock-n" data-count="${n}">0</span><span class="lock-unit">${n === 1 ? "dia" : "dias"}</span>
+          <p class="muted">para abrir${l.unlockLabel ? `: <strong style="color:var(--text)">${esc(l.unlockLabel)}</strong>` : ""}, em ${esc(fmtLong(l.unlockAt))}.</p></div>
+        </div>
+        <p class="small subtle" style="margin-top:20px">Até lá, só dá para olhar o envelope.</p>
+        <div class="modal-foot"><button class="btn btn-danger" id="lDel">Excluir</button><span class="spacer"></span><button class="btn btn-primary" data-close>Esperar o dia</button></div>`,
+      onMount(box, api) {
+        $$("[data-count]", box).forEach((x) => countUp(x, Number(x.dataset.count), 0.9));
+        $("#lDel", box).addEventListener("click", async () => {
+          if (!(await confirmModal({ title: "Excluir esta cartinha?", text: "Ela some do correio sem ser lida, e não dá para desfazer." }))) return;
+          await Store.remove("letters", l.id);
+          api.close(); savedPing(); go("cartinhas");
+        });
+      },
+    });
   }
 
   /* ---------- tilt 3D + parallax do herói ---------- */
@@ -1407,7 +1555,10 @@
   }
 
   /* ---------- Cartinha ---------- */
-  function letterForm() {
+  async function letterForm() {
+    // nomes de dias especiais já usados viram sugestões (ex.: o que vocês mesmos digitaram antes)
+    const labels = [...new Set((await Store.list("letters")).map((x) => x.unlockLabel).filter(Boolean))];
+    const tomorrow = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })();
     openModal({
       label: "Escrever cartinha",
       html: `<div class="modal-head"><div><span class="kicker">Nova cartinha</span><h2 class="h-page">Escreve com carinho</h2></div>
@@ -1415,21 +1566,56 @@
         <form class="modal-form" id="f" novalidate>
           ${authorPicker("gabriel", "Quem está escrevendo", { gabriel: "Gabriel", naomy: "Naomy" }, "from")}
           <div class="field"><label class="label" for="lTitle">Título</label><input class="input" id="lTitle" placeholder="Ex.: para ler quando bater saudade" maxlength="80" autofocus /></div>
-          <div class="field"><label class="label" for="lText">Cartinha</label><textarea class="textarea" id="lText" style="min-height:200px" placeholder="Meu amor…"></textarea><p class="field-error" id="lErr"></p></div>
-          <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Fechar o envelope <span class="arrow" aria-hidden="true">›</span></button></div>
+          <div class="field"><label class="label" for="lText">Cartinha</label><textarea class="textarea" id="lText" style="min-height:200px" placeholder="Meu amor…"></textarea></div>
+          <div class="lock-opt">
+            <div class="lock-opt-row">
+              <button type="button" class="switch" role="switch" aria-checked="false" id="lLock" aria-labelledby="lLockLbl"></button>
+              <div><span id="lLockLbl" class="lock-opt-title">Só abrir num dia especial</span>
+              <span class="small subtle" style="display:block">O envelope fica trancado até a data escolhida.</span></div>
+            </div>
+            <div class="lock-fields" id="lLockFields" hidden>
+              <div class="field"><label class="label" for="lLabel">Nome do dia</label>
+                <input class="input" id="lLabel" list="lLabels" maxlength="60" placeholder="Ex.: nosso aniversário" autocomplete="off" />
+                <datalist id="lLabels">${labels.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist></div>
+              <div class="field"><label class="label" for="lUnlock">Abre em</label><input class="input" type="date" id="lUnlock" min="${tomorrow}" /></div>
+            </div>
+          </div>
+          <p class="field-error" id="lErr"></p>
+          <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit" id="lSubmit">Fechar o envelope <span class="arrow" aria-hidden="true">›</span></button></div>
         </form>`,
       onMount(box, api) {
         wireRadios(box);
+        const lock = $("#lLock", box), fields = $("#lLockFields", box);
+        lock.addEventListener("click", () => {
+          const on = lock.getAttribute("aria-checked") !== "true";
+          lock.setAttribute("aria-checked", String(on));
+          fields.hidden = !on;
+          $("#lSubmit", box).firstChild.textContent = on ? "Trancar o envelope " : "Fechar o envelope ";
+          if (on) {
+            if (G && !REDUCE) G.fromTo(fields, { y: -8, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "elastic.out(1, 0.8)", clearProps: "transform,opacity" });
+            setTimeout(() => $("#lLabel", box).focus(), 30);
+          }
+        });
         $("#f", box).addEventListener("submit", (e) => {
           e.preventDefault();
           guard(async () => {
+            const err = $("#lErr", box);
+            err.textContent = "";
             const text = $("#lText", box).value.trim();
-            if (!text) { $("#lErr", box).textContent = "Escreva pelo menos uma frase."; $("#lText", box).focus(); return; }
+            if (!text) { err.textContent = "Escreva pelo menos uma frase."; $("#lText", box).focus(); return; }
+            const locked = lock.getAttribute("aria-checked") === "true";
+            const unlockAt = locked ? $("#lUnlock", box).value : "";
+            const unlockLabel = locked ? $("#lLabel", box).value.trim() : "";
+            if (locked && !unlockAt) { err.textContent = "Escolha o dia em que a cartinha vai abrir."; $("#lUnlock", box).focus(); return; }
+            if (locked && unlockAt <= todayISO()) { err.textContent = "O dia para abrir precisa ser depois de hoje."; $("#lUnlock", box).focus(); return; }
             const from = box.querySelector('[data-pick="from"][aria-checked=true]')?.dataset.val || "gabriel";
-            await Store.upsert("letters", { from, to: from === "gabriel" ? "naomy" : "gabriel", title: $("#lTitle", box).value.trim() || "Para você", text, date: todayISO() });
+            await Store.upsert("letters", {
+              from, to: from === "gabriel" ? "naomy" : "gabriel", title: $("#lTitle", box).value.trim() || "Para você", text, date: todayISO(),
+              ...(locked ? { unlockAt, unlockLabel } : {}),
+            });
             api.close();
             savedPing();
-            toast("Cartinha enviada para o envelope.", { mood: "apaixonado" });
+            toast(locked ? `Cartinha trancada até ${fmtShort(unlockAt)}.` : "Cartinha enviada para o envelope.", { mood: "apaixonado" });
             burst(innerWidth / 2, innerHeight / 2);
             go("cartinhas");
           });
@@ -1441,14 +1627,19 @@
   async function openLetter(btn, id) {
     const l = await Store.get("letters", id);
     if (!l) return;
+    if (isLocked(l)) return lockedLetter(btn, l);
+    const special = l.unlockAt
+      ? (l.unlockAt === todayISO() ? `Hoje é o dia${l.unlockLabel ? `: ${l.unlockLabel}` : ""}!` : `Guardada até ${fmtShort(l.unlockAt)}${l.unlockLabel ? ` · ${l.unlockLabel}` : ""}`)
+      : "";
     const show = () => openModal({
       label: l.title,
-      html: `<div class="modal-head"><div><span class="kicker">De ${esc(AUTHORS[l.from])} para ${esc(AUTHORS[l.to])} · ${esc(fmtLong(l.date))}</span><h2 class="h-page">${esc(l.title)}</h2></div>
+      html: `<div class="modal-head"><div><span class="kicker">${special ? `${esc(special)} · ` : ""}De ${esc(AUTHORS[l.from])} para ${esc(AUTHORS[l.to])} · ${esc(fmtLong(l.date))}</span><h2 class="h-page">${esc(l.title)}</h2></div>
         <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <p class="letter-full measure">${esc(l.text)}</p>
         <p class="letter-sign">Com amor, ${esc(AUTHORS[l.from])}</p>
         <div class="modal-foot"><button class="btn btn-danger" id="lDel">Excluir</button><span class="spacer"></span><button class="btn btn-primary" data-close>Guardar de volta</button></div>`,
       onMount(box, api) {
+        if (l.unlockAt === todayISO()) burst(innerWidth / 2, innerHeight / 3, 14);
         $("#lDel", box).addEventListener("click", async () => {
           if (!(await confirmModal({ title: "Excluir esta cartinha?", text: "Ela some do correio e não dá para desfazer." }))) return;
           await Store.remove("letters", id);
@@ -1531,6 +1722,11 @@
       if (act === "new-day") return dayForm();
       if (act === "new-moment") return momentForm();
       if (act === "new-letter") return letterForm();
+      if (act === "new-first") return firstForm();
+      const fi = t.closest("[data-first-idea]");
+      if (fi) return firstForm(null, fi.dataset.firstIdea);
+      const ef = t.closest("[data-edit-first]");
+      if (ef) return firstForm(await Store.get("moments", ef.dataset.editFirst));
       if (act === "edit-since") {
         const s = await Store.getSettings();
         return openModal({
@@ -1573,7 +1769,7 @@
         await Store.remove("moments", m.id);
         await Photos.remove(photoPaths(m));
         savedPing();
-        return go("momentos");
+        return refresh();
       }
 
       const is = t.closest("[data-isort]");
@@ -1684,7 +1880,7 @@
         go(VIEWS[(i + (e.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length]);
       } else if (e.key.toLowerCase() === "n") {
         e.preventDefault();
-        ({ inicio: () => dayForm(), dias: () => dayForm(), calendario: () => dayForm(), momentos: () => momentForm(), cartinhas: letterForm, sonhos: () => $("#dreamInput")?.focus(), ideias: () => {} })[current]();
+        ({ inicio: () => dayForm(), dias: () => dayForm(), calendario: () => dayForm(), primeiras: () => firstForm(), momentos: () => momentForm(), cartinhas: letterForm, sonhos: () => $("#dreamInput")?.focus(), ideias: () => {} })[current]();
       }
     });
 

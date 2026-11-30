@@ -21,7 +21,7 @@ window.IDEAS = [
     intro: "Para os dias em que a gente não se vê.",
     items: [
       { id: "abra-quando", title: "Cartinhas “abra quando…”", why: "Abra quando estiver triste, quando estiver com saudade, quando não conseguir dormir.", needs: "site" },
-      { id: "capsula", title: "Cartinha que só abre numa data", why: "Escrever hoje uma carta que só pode ser lida no nosso aniversário de namoro.", needs: "site" },
+      { id: "capsula", title: "Cartinha que só abre numa data", why: "Escrever hoje uma carta que só pode ser lida no nosso aniversário de namoro.", needs: "feito" },
       { id: "pensando", title: "Botão “pensando em você”", why: "Um toque só, e aparece um coraçãozinho na tela do outro.", needs: "supabase" },
       { id: "motivos", title: "Pote de motivos", why: "Uma lista de coisas que você ama em mim. Eu sacudo o pote e sai uma aleatória.", needs: "site" },
       { id: "audio", title: "Recadinhos de voz", why: "Às vezes eu só quero ouvir a sua voz dizendo boa noite.", needs: "supabase" },
