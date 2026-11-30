@@ -14,6 +14,7 @@ Dê dois cliques em `index.html`. Não precisa instalar nada.
 | Início | Contador de dias juntos, resumo e as últimas pastas. |
 | Nossos dias | Uma pasta por data, numa linha do tempo ligada por um fio vermelho. Dentro de cada pasta ficam o texto, o humor do dia e os momentos daquele dia. |
 | Calendário | O mês em grade. Dias com pasta, momento ou cartinha ficam coloridos, com cor mais forte quanto mais coisa no dia. Tocar num dia vazio cria a pasta dele. |
+| Marcos | Quanto tempo faz cada momento marcante, de qualquer categoria. Mostra os dias, os anos, meses e dias, e o próximo aniversário. Em Momentos, ligue **Contar em Marcos**. |
 | Momentos | Coleção com categorias e favoritos. Cada momento pode ficar dentro da pasta de um dia. |
 | Cartinhas | Envelopes que se abrem com animação. |
 | Sonhos | Lista de coisas para viver juntos, com progresso. |
@@ -89,6 +90,40 @@ Como funciona:
 - **Exclusão:** excluir uma foto, um dia ou um momento apaga também os arquivos da nuvem.
 
 Se aparecer "O espaço de fotos ainda não foi criado", falta rodar o passo 7.
+
+## Virar app no celular
+
+- **iPhone:** abra o site no **Safari**, toque em **Compartilhar** e depois em **Adicionar à Tela de Início**. Se já existia um atalho antigo sem foto, apague o atalho antes e adicione de novo: o iPhone guarda o ícone velho.
+- **Android:** no **Chrome**, abra o menu e toque em **Adicionar à tela inicial** ou **Instalar app**.
+
+O ícone fica em `apple-touch-icon.png` (iPhone) e em `assets/icon-*.png` (Android), descritos no `manifest.webmanifest`.
+
+## Avisos no celular
+
+O site avisa:
+- quando o outro guarda algo novo (dia, momento, marco, cartinha, sonho, ideia ou fotos). Quem criou não recebe o próprio aviso;
+- quando um **Marco** faz aniversário (1 ano, 2 anos…), todo dia às 9h de Brasília;
+- quando uma **cartinha trancada** chega ao dia de abrir.
+
+O aviso nunca mostra o texto de uma cartinha, só que ela chegou.
+
+### Configurar uma vez no Supabase
+
+Os valores secretos estão no arquivo **`segredos-supabase.txt`**, que fica só no seu computador e não vai para o GitHub.
+
+1. **Tabela dos avisos:** no **SQL Editor**, cole o conteúdo de `supabase/notifications.sql` e clique em **Run**.
+2. **Segredos:** em **Edge Functions → Secrets**, crie três segredos com os nomes e valores do `segredos-supabase.txt`: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `CRON_SECRET`.
+3. **Função:** em **Edge Functions**, clique em **Deploy a new function → Via Editor**. Use o nome **`notify`**, cole todo o conteúdo de `supabase/functions/notify/index.ts` e clique em **Deploy**.
+4. **Desligar a verificação de JWT:** nos detalhes da função `notify`, desligue **Enforce JWT verification** e salve. A própria função confere o login e o segredo.
+5. **Aviso diário:** no **SQL Editor**, cole o bloco `select cron.schedule(...)` do `segredos-supabase.txt` e clique em **Run**.
+
+### Ligar em cada celular
+
+1. **iPhone:** use o site **pela Tela de Início** (passo "Virar app no celular" acima). Precisa de iOS 16.4 ou mais novo. **Android:** pode ser no Chrome mesmo.
+2. No **Início**, no cartão **Receber avisos no celular**, escolha de quem é o aparelho (Gabriel ou Naomy) e toque em **Ativar avisos**. Permita quando o celular perguntar.
+3. Toque em **Enviar teste**. O aviso deve chegar em alguns segundos.
+
+Se o teste disser que a função ainda não está no Supabase, falta o passo 3 ou o passo 4.
 
 ### Outros detalhes
 - **Login**: com a nuvem ligada, quem confere a senha é o Supabase. O hash em `js/auth.js` só é usado enquanto `js/config.js` estiver vazio.

@@ -489,6 +489,7 @@
     $("#app").hidden = false;
     $("#brandMascot").innerHTML = M({ mood: "apaixonado", arms: false });
     requestAnimationFrame(syncTopbar);
+    if (window.Notify) Notify.boot();
     const v = (location.hash || "").replace("#", "");
     go(VIEWS.includes(v) ? v : "inicio", true);
   }
@@ -651,6 +652,7 @@
           <div class="stat" data-anim><button data-go="sonhos"><span class="num"><span data-count="${doneDreams}">0</span><span class="subtle" style="font-size:.5em"> / ${dreams.length}</span></span><span class="label">Sonhos realizados</span></button></div>
           <p class="storage-status small subtle ${onCloud ? "on" : ""}">${onCloud ? "Salvando na nuvem: os dois veem tudo, em qualquer aparelho." : "Salvando só neste aparelho. Ligue o Supabase para os dois verem tudo."}</p>
           <button class="link-btn ideas-link" data-go="ideias">O que ainda falta no site ›</button>
+          <div class="notify-wrap" id="notifyCard"></div>
         </section>
 
         <section class="section">
@@ -677,6 +679,8 @@
         go("inicio");
       });
       initHeroTilt(el);
+      renderNotifyCard($("#notifyCard", el));
+      showAnniversaries(el);
     },
 
     /* ---------------- DIAS ---------------- */
@@ -810,6 +814,7 @@
         const t = inp.value.trim();
         if (!t) { inp.focus(); return; }
         await Store.upsert("dreams", { title: t, done: false });
+        window.Notify && Notify.event({ title: "Novo sonho na lista", body: t, url: "#sonhos" });
         savedPing();
         await go("sonhos");
         $("#dreamInput").focus();
@@ -817,10 +822,86 @@
     },
   };
 
-  /* ---------------- PRIMEIRAS VEZES ----------------
-     Usa os momentos da categoria "primeira" (não precisa de tabela nova
-     no Supabase, e eles continuam aparecendo em Momentos também). */
-  const FIRST_IDEAS = ["Primeiro encontro", "Primeiro beijo", "Primeira viagem", "Primeiro “eu te amo”", "Primeiro filme juntos", "Primeiro presente"];
+  /* ---------------- AVISOS NO CELULAR (cartão no Início) ---------------- */
+  const BELL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`;
+  async function renderNotifyCard(box) {
+    if (!box || !window.Notify) return;
+    const st = await Notify.status();
+    if (st === "needs-cloud") { box.innerHTML = ""; return; }
+    const who = Notify.who() || "gabriel";
+    const msg = {
+      "not-configured": ["Avisos no celular", "Os avisos ainda não foram ligados no Supabase. O passo a passo está no README."],
+      "needs-install": ["Avisos no iPhone", "No iPhone, os avisos só chegam com o site na Tela de Início: toque em Compartilhar, depois em “Adicionar à Tela de Início”, e abra o site por lá."],
+      "unsupported": ["Avisos no celular", "Este navegador não recebe avisos. No Android use o Chrome; no iPhone, o site pela Tela de Início."],
+      "denied": ["Avisos bloqueados", "Os avisos foram bloqueados neste aparelho. Libere nas configurações do celular (Notificações) e volte aqui."],
+    }[st];
+    if (msg) {
+      box.innerHTML = `<div class="notify-card"><span class="notify-ico">${BELL}</span><div><strong>${msg[0]}</strong><p class="small muted">${msg[1]}</p></div></div>`;
+      return;
+    }
+    if (st === "on") {
+      box.innerHTML = `<div class="notify-card on"><span class="notify-ico">${BELL}</span>
+        <div><strong>Avisos ligados neste aparelho</strong><p class="small muted">Para ${esc(AUTHORS[who] || "você")}: quando o outro guardar algo novo, nos aniversários dos Marcos e quando uma cartinha abrir.</p></div>
+        <div class="notify-actions"><button class="btn btn-secondary" data-notify="test">Enviar teste</button><button class="btn btn-ghost" data-notify="off">Desligar</button></div></div>`;
+      return;
+    }
+    box.innerHTML = `<div class="notify-card"><span class="notify-ico">${BELL}</span>
+      <div><strong>Receber avisos no celular</strong><p class="small muted">Quando o outro guardar algo novo, nos aniversários dos Marcos e quando uma cartinha trancada abrir.</p>
+        <div class="choices" role="radiogroup" aria-label="Quem usa este aparelho" style="margin-top:12px">
+          <span class="small subtle" style="align-self:center">Este aparelho é de:</span>
+          ${["gabriel", "naomy"].map((p) => `<button class="choice" role="radio" aria-checked="${who === p}" data-notify-who="${p}">${AUTHORS[p]}</button>`).join("")}
+        </div></div>
+      <div class="notify-actions"><button class="btn btn-primary" data-notify="on">Ativar avisos <span class="arrow" aria-hidden="true">›</span></button></div></div>`;
+  }
+
+  async function notifyAction(kind, btn) {
+    const box = $("#notifyCard");
+    try {
+      if (kind === "on") {
+        const person = $('[data-notify-who][aria-checked="true"]')?.dataset.notifyWho || "gabriel";
+        btn.disabled = true;
+        await Notify.enable(person);
+        toast("Avisos ligados neste aparelho.", { mood: "apaixonado" });
+        const r = btn.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2);
+      } else if (kind === "off") {
+        await Notify.disable();
+        toast("Avisos desligados neste aparelho.", { mood: "tranquilo" });
+      } else if (kind === "test") {
+        btn.disabled = true;
+        await Notify.test();
+        toast("Teste enviado. Deve chegar em alguns segundos.", { mood: "feliz" });
+      }
+    } catch (e) {
+      toast(e.message || "Não deu certo agora.", { mood: "saudade" });
+    } finally {
+      btn.disabled = false;
+      renderNotifyCard(box);
+    }
+  }
+
+  /** No Início: se hoje é aniversário de algum Marco, mostra em destaque. */
+  async function showAnniversaries(el) {
+    const list = await anniversariesToday();
+    if (!list.length || !el.isConnected) return;
+    const html = `<section class="ann-card card card-feature" data-anim>
+      ${M({ mood: "rindo" })}
+      <div><span class="kicker">Hoje é dia especial</span>
+        ${list.map(({ m, years }) => `<h2 class="h-card" style="margin-top:8px">Hoje faz ${years} ${years === 1 ? "ano" : "anos"}: ${esc(m.title)}</h2>`).join("")}
+        <p class="small muted" style="margin-top:4px">${esc(fmtLong(list[0].m.date))}</p></div>
+      <button class="btn btn-primary" data-go="primeiras">Ver os marcos <span class="arrow" aria-hidden="true">›</span></button>
+    </section>`;
+    const stats = $(".stats", el);
+    if (stats) stats.insertAdjacentHTML("beforebegin", html);
+    setTimeout(() => burst(innerWidth / 2, innerHeight / 3, 16), 500);
+  }
+
+  /* ---------------- MARCOS (quanto tempo faz) ----------------
+     Qualquer momento pode ser um marco, de qualquer categoria
+     (ex.: um momento "Romântico" também aparece aqui). O item é um
+     momento com milestone: true. Momentos antigos da categoria
+     "Primeira vez" contam como marco, a não ser que alguém tire. */
+  const FIRST_IDEAS = ["Primeiro encontro", "Primeiro beijo", "Pedido de namoro", "Primeira viagem", "Primeiro “eu te amo”", "Primeiro presente"];
+  const isMilestone = (m) => m.milestone === true || (m.milestone !== false && m.category === "primeira");
 
   /** Diferença em anos, meses e dias entre duas datas ISO (a ≤ b). */
   function ymd(aISO, bISO) {
@@ -837,85 +918,117 @@
     if (d || !parts.length) parts.push(`${d} ${d === 1 ? "dia" : "dias"}`);
     return parts.length > 1 ? parts.slice(0, -1).join(", ") + " e " + parts[parts.length - 1] : parts[0];
   }
+  /** Próximo aniversário de uma data: { iso, years, inDays }. */
+  function nextAnniversary(dateISO, todayISO_) {
+    const [y, mo, d] = dateISO.split("-").map(Number);
+    const t = parseISO(todayISO_);
+    let year = t.getFullYear();
+    let cand = new Date(year, mo - 1, d);
+    if (cand < t) cand = new Date(++year, mo - 1, d);
+    const iso = `${cand.getFullYear()}-${pad(cand.getMonth() + 1)}-${pad(cand.getDate())}`;
+    return { iso, years: cand.getFullYear() - y, inDays: daysBetween(todayISO_, iso) };
+  }
+  /** Marcos que fazem aniversário hoje (1 ano ou mais). */
+  async function anniversariesToday() {
+    const today = todayISO();
+    return (await Store.list("moments")).filter((m) => isMilestone(m) && m.date && m.date < today && m.date.slice(5) === today.slice(5))
+      .map((m) => ({ m, years: Number(today.slice(0, 4)) - Number(m.date.slice(0, 4)) }));
+  }
 
   RENDER.primeiras = async function (el) {
     const [moments, days] = await Promise.all([Store.list("moments"), Store.list("days")]);
     const today = todayISO();
-    const firsts = moments.filter((m) => m.category === "primeira" && m.date).sort((a, b) => b.date.localeCompare(a.date));
-    const past = firsts.filter((f) => f.date <= today);
+    const marks = moments.filter((m) => isMilestone(m) && m.date).sort((a, b) => b.date.localeCompare(a.date));
+    const past = marks.filter((f) => f.date <= today);
     const oldest = past[past.length - 1];
+    const upcoming = past.map((f) => ({ f, a: nextAnniversary(f.date, today) })).filter((x) => x.a.years >= 1).sort((a, b) => a.a.inDays - b.a.inDays)[0];
 
     const card = (f) => {
       const future = f.date > today;
       const n = Math.abs(daysBetween(f.date, today));
       const day = days.find((d) => d.date === f.date);
-      return `<article class="first" data-anim>
+      const cat = CATS[f.category] || CATS.simples;
+      const ann = !future ? nextAnniversary(f.date, today) : null;
+      const isToday = ann && ann.inDays === 0 && ann.years >= 1;
+      return `<article class="first ${isToday ? "is-anniversary" : ""}" data-anim>
         <div class="first-count">
           <span class="num first-n" data-count="${n}">0</span>
           <span class="first-unit">${future ? (n === 1 ? "dia para" : "dias para") : n === 1 ? "dia atrás" : "dias atrás"}</span>
         </div>
         <div class="first-body">
-          <span class="kicker">${esc(fmtLong(f.date))}${f.example ? " · Exemplo" : ""}</span>
+          <span class="kicker">${esc(cat.label)} · ${esc(fmtLong(f.date))}${f.example ? " · Exemplo" : ""}</span>
           <h3 class="h-card">${esc(f.title)}</h3>
-          <p class="first-since">${future ? `Falta${n === 1 ? "" : "m"} ${fmtYmd(ymd(today, f.date))}.` : n === 0 ? "Foi hoje!" : `Faz ${fmtYmd(ymd(f.date, today))}.`}</p>
+          <p class="first-since">${isToday ? `Hoje faz ${ann.years} ${ann.years === 1 ? "ano" : "anos"}!` : future ? `Falta${n === 1 ? "" : "m"} ${fmtYmd(ymd(today, f.date))}.` : n === 0 ? "Foi hoje!" : `Faz ${fmtYmd(ymd(f.date, today))}.`}</p>
+          ${ann && !isToday && ann.years >= 1 ? `<p class="small subtle">Faz ${ann.years} ${ann.years === 1 ? "ano" : "anos"} ${ann.inDays === 1 ? "amanhã" : `em ${ann.inDays} dias`} (${esc(fmtShort(ann.iso))}).</p>` : ""}
           ${f.text ? `<p class="small muted first-text">${esc(f.text)}</p>` : ""}
           <div class="moment-actions">
             ${day ? `<button class="btn btn-ghost" data-day="${day.id}">Abrir o dia</button>` : ""}
             <button class="btn btn-ghost" data-edit-first="${f.id}">Editar</button>
-            <button class="btn btn-ghost" data-del-moment="${f.id}">Excluir</button>
+            <button class="btn btn-ghost" data-unmark="${f.id}">Tirar dos marcos</button>
           </div>
         </div>
-        <div class="first-mascot" aria-hidden="true">${M({ mood: future ? "tranquilo" : "apaixonado", arms: false })}</div>
+        <div class="first-mascot" aria-hidden="true">${M({ mood: isToday ? "rindo" : future ? "tranquilo" : cat.mood, arms: false })}</div>
       </article>`;
     };
 
     el.innerHTML = head({
-      kicker: "Primeiras vezes", l1: "Quanto tempo faz", l2: "desde a primeira vez.",
-      text: "Guardem cada primeira vez com a data. O site conta sozinho quantos dias já se passaram, e a conta muda todo dia.",
-      actions: `<button class="btn btn-primary" data-act="new-first">Nova primeira vez <span class="arrow" aria-hidden="true">›</span></button>`,
-    }) + (firsts.length ? `
+      kicker: "Marcos · quanto tempo faz", l1: "Quanto tempo faz", l2: "cada momento marcante.",
+      text: "Qualquer momento pode virar um marco, seja de qual categoria for. O site conta há quanto tempo foi e avisa quando fizer aniversário.",
+      actions: `<button class="btn btn-primary" data-act="new-first">Novo marco <span class="arrow" aria-hidden="true">›</span></button>`,
+    }) + (marks.length ? `
       <div class="first-summary" data-anim>
-        <div><span class="num" data-count="${firsts.length}">0</span><span class="label">${firsts.length === 1 ? "Primeira vez" : "Primeiras vezes"}</span></div>
-        ${oldest ? `<div><span class="num" data-count="${daysBetween(oldest.date, today)}">0</span><span class="label">Dias desde a mais antiga</span></div>` : ""}
+        <div><span class="num" data-count="${marks.length}">0</span><span class="label">${marks.length === 1 ? "Marco" : "Marcos"}</span></div>
+        ${oldest ? `<div><span class="num" data-count="${daysBetween(oldest.date, today)}">0</span><span class="label">Dias desde o mais antigo</span></div>` : ""}
+        ${upcoming ? `<div><span class="num" data-count="${upcoming.a.inDays}">0</span><span class="label">Dias para o próximo aniversário: ${esc(upcoming.f.title)}</span></div>` : ""}
       </div>
-      <div class="firsts">${firsts.map(card).join("")}</div>
+      <div class="firsts">${marks.map(card).join("")}</div>
       <div class="first-ideas" data-anim><span class="label">Mais ideias</span><div class="choices">
-        ${FIRST_IDEAS.filter((t) => !firsts.some((f) => f.title.toLowerCase() === t.toLowerCase())).map((t) => `<button class="choice" data-first-idea="${esc(t)}">${esc(t)}</button>`).join("")}
-      </div></div>`
-    : `<div class="empty" data-anim>${M({ mood: "apaixonado" })}<h3 class="h-card">Qual foi a primeira vez de vocês?</h3>
-        <p>Escolha uma ideia ou escreva a sua. Depois é só colocar a data, e o site conta os dias.</p>
+        ${FIRST_IDEAS.filter((t) => !marks.some((f) => f.title.toLowerCase() === t.toLowerCase())).map((t) => `<button class="choice" data-first-idea="${esc(t)}">${esc(t)}</button>`).join("")}
+      </div>
+      <p class="small subtle" style="margin-top:16px">Dica: em Momentos, ao criar ou editar qualquer momento, ligue “Contar em Marcos”.</p></div>`
+    : `<div class="empty" data-anim>${M({ mood: "apaixonado" })}<h3 class="h-card">Qual momento vocês querem contar?</h3>
+        <p>Escolha uma ideia ou escreva a sua. Coloque a data, e o site conta há quanto tempo foi.</p>
         <div class="choices" style="justify-content:center;margin-bottom:24px">${FIRST_IDEAS.map((t) => `<button class="choice" data-first-idea="${esc(t)}">${esc(t)}</button>`).join("")}</div>
-        <div class="row"><button class="btn btn-primary" data-act="new-first">Escrever a minha <span class="arrow" aria-hidden="true">›</span></button></div></div>`);
+        <div class="row"><button class="btn btn-primary" data-act="new-first">Escrever o meu <span class="arrow" aria-hidden="true">›</span></button></div></div>`);
+
+    const todays = marks.filter((f) => { const a = f.date <= today && nextAnniversary(f.date, today); return a && a.inDays === 0 && a.years >= 1; });
+    if (todays.length) setTimeout(() => burst(innerWidth / 2, innerHeight / 3, 14), 600);
   };
 
   async function firstForm(existing = null, presetTitle = "") {
     const days = await Store.list("days");
-    const f = { ...(existing || { title: presetTitle, date: "", text: "", category: "primeira", favorite: false }) };
+    const f = { ...(existing || { title: presetTitle, date: "", text: "", category: /beijo|pedido|amo|encontro/i.test(presetTitle) ? "romantico" : /viagem/i.test(presetTitle) ? "viagem" : "primeira", favorite: false }) };
+    const catOpts = Object.fromEntries(Object.entries(CATS).map(([k, v]) => [k, v.label]));
     openModal({
-      label: existing ? "Editar primeira vez" : "Nova primeira vez",
-      html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar" : "Primeira vez"}</span><h2 class="h-page">${existing ? "Ajustar" : "Quando foi?"}</h2></div>
+      label: existing ? "Editar marco" : "Novo marco",
+      html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar marco" : "Novo marco"}</span><h2 class="h-page">${existing ? "Ajustar" : "Quando foi?"}</h2></div>
         <button class="icon-btn" data-close aria-label="Fechar">${X_ICON}</button></div>
         <form class="modal-form" id="f" novalidate>
-          <div class="field"><label class="label" for="pTitle">A primeira vez</label><input class="input" id="pTitle" value="${esc(f.title)}" list="pIdeas" maxlength="80" placeholder="Ex.: primeira viagem" ${presetTitle ? "" : "autofocus"} />
+          <div class="field"><label class="label" for="pTitle">O momento</label><input class="input" id="pTitle" value="${esc(f.title)}" list="pIdeas" maxlength="80" placeholder="Ex.: pedido de namoro" ${presetTitle ? "" : "autofocus"} />
             <datalist id="pIdeas">${FIRST_IDEAS.map((t) => `<option value="${esc(t)}"></option>`).join("")}</datalist></div>
           <div class="field"><label class="label" for="pDate">Data</label><input class="input" type="date" id="pDate" value="${esc(f.date)}" ${presetTitle ? "autofocus" : ""} /></div>
+          ${authorPicker(f.category, "Categoria", catOpts, "category")}
           <div class="field"><label class="label" for="pText">Como foi (opcional)</label><textarea class="textarea" id="pText" style="min-height:110px" placeholder="Um detalhe para nunca esquecer…">${esc(f.text || "")}</textarea></div>
           <p class="field-error" id="pErr"></p>
           <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Guardar"} <span class="arrow" aria-hidden="true">›</span></button></div>
         </form>`,
       onMount(box, api) {
+        wireRadios(box);
         $("#f", box).addEventListener("submit", (e) => {
           e.preventDefault();
           guard(async () => {
             const title = $("#pTitle", box).value.trim(), date = $("#pDate", box).value;
-            if (!title) { $("#pErr", box).textContent = "Escreva qual foi a primeira vez."; $("#pTitle", box).focus(); return; }
+            if (!title) { $("#pErr", box).textContent = "Escreva qual foi o momento."; $("#pTitle", box).focus(); return; }
             if (!date) { $("#pErr", box).textContent = "Escolha a data."; $("#pDate", box).focus(); return; }
             const day = days.find((d) => d.date === date);
-            await Store.upsert("moments", { ...f, category: "primeira", title, date, text: $("#pText", box).value.trim(), dayId: f.dayId || (day ? day.id : null) });
+            await Store.upsert("moments", {
+              ...f, milestone: true, title, date, text: $("#pText", box).value.trim(), dayId: f.dayId || (day ? day.id : null),
+              category: box.querySelector('[data-pick="category"][aria-checked=true]')?.dataset.val || "primeira",
+            });
             api.close();
             savedPing();
-            toast(existing ? "Atualizado." : "Primeira vez guardada.", { mood: "apaixonado" });
-            if (!existing) burst(innerWidth / 2, innerHeight / 2);
+            toast(existing ? "Atualizado." : "Marco guardado.", { mood: "apaixonado" });
+            if (!existing) { burst(innerWidth / 2, innerHeight / 2); window.Notify && Notify.event({ title: "Novo marco", body: title, url: "#primeiras" }); }
             go(current === "momentos" ? "momentos" : "primeiras");
           });
         });
@@ -1181,9 +1294,15 @@
 
   /* ---------------- IDEIAS (o que falta no site) ---------------- */
   RENDER.ideias = async function (el) {
-    const votes = (await Store.getSettings()).votes || {};
-    const groups = window.IDEAS || [];
-    const all = groups.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group })));
+    Store.invalidateSettings(); // pega as ideias e votos mais novos (o outro pode ter mexido)
+    const settings = await Store.getSettings();
+    const votes = settings.votes || {};
+    const mine = (settings.customIdeas || []).map((i) => ({ ...i, needs: i.done ? "feito" : "nossa" }));
+    const groups = [
+      ...(mine.length ? [{ group: "Ideias de vocês", intro: "O que vocês mesmos pensaram para o site.", items: mine, custom: true }] : []),
+      ...(window.IDEAS || []),
+    ];
+    const all = groups.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group, custom: !!g.custom })));
     const vcount = (id) => (votes[id] || []).length;
     const both = all.filter((i) => vcount(i.id) === 2).length;
     const local = all.filter((i) => i.needs === "site").length;
@@ -1194,8 +1313,9 @@
         <span class="idea-n num" aria-hidden="true">${pad(n)}</span>
         <div class="idea-body">
           <h3 class="h-card">${esc(i.title)}</h3>
-          <p>${esc(i.why)}</p>
-          <span class="idea-needs ${i.needs}">${i.needs === "feito" ? "Já está no site" : i.needs === "supabase" ? "Depois do Supabase" : "Dá para fazer já"}${ideasSort === "votos" ? ` · ${esc(i.group)}` : ""}</span>
+          ${i.why ? `<p>${esc(i.why)}</p>` : ""}
+          <span class="idea-needs ${i.needs}">${i.needs === "feito" ? "Já está no site" : i.needs === "supabase" ? "Depois do Supabase" : i.needs === "nossa" ? `Ideia ${i.by === "naomy" ? "da Naomy" : i.by === "gabriel" ? "do Gabriel" : "de vocês"}` : "Dá para fazer já"}${ideasSort === "votos" ? ` · ${esc(i.group)}` : ""}</span>
+          ${i.custom ? `<div class="moment-actions"><button class="btn btn-ghost" data-idea-done="${i.id}">${i.done ? "Marcar como pendente" : "Marcar como feita"}</button><button class="btn btn-ghost" data-idea-edit="${i.id}">Editar</button><button class="btn btn-ghost" data-idea-del="${i.id}">Excluir</button></div>` : ""}
         </div>
         <div class="idea-votes" role="group" aria-label="Quem quer: ${esc(i.title)}">
           ${["gabriel", "naomy"].map((p) => `<button class="choice vote" data-vote="${i.id}" data-who="${p}" aria-pressed="${v.includes(p)}">${v.includes(p) ? M({ mood: "apaixonado", arms: false }) : ""}${p === "gabriel" ? "Gabriel" : "Naomy"} quer</button>`).join("")}
@@ -1209,12 +1329,13 @@
       : groups.map((g) => `
         <section class="idea-group">
           <div class="idea-group-head" data-anim><span class="kicker">${g.items.length} ideias</span><h2 class="h-page">${esc(g.group)}</h2><p class="muted">${esc(g.intro)}</p></div>
-          <ol class="idea-list">${g.items.map((i) => row(i, ++n)).join("")}</ol>
+          <ol class="idea-list">${g.items.map((i) => row({ ...i, group: g.group, custom: !!g.custom }, ++n)).join("")}</ol>
         </section>`).join("");
 
     el.innerHTML = head({
       kicker: "Próximos capítulos", l1: "O que ainda falta", l2: "no nosso cantinho.",
-      text: "Pensei no site do jeito que a Naomy usaria. Marquem o que vocês querem e o que os dois quiserem vem primeiro.",
+      text: "Marquem o que vocês querem, e o que os dois quiserem vem primeiro. Teve uma ideia? Adicione aqui.",
+      actions: `<button class="btn btn-primary" data-act="new-idea">Adicionar ideia <span class="arrow" aria-hidden="true">›</span></button>`,
     }) + `
       <div class="idea-summary" data-anim>
         <div><span class="num" data-count="${all.length}">0</span><span class="label">Ideias</span></div>
@@ -1228,6 +1349,52 @@
       ${body}`;
   };
 
+  /** Ideia escrita por vocês (fica nas configurações, sem tabela nova). */
+  async function ideaForm(existing = null) {
+    const i = { ...(existing || { title: "", why: "", by: localStorage.getItem("gn:who") || "gabriel" }) };
+    openModal({
+      label: existing ? "Editar ideia" : "Nova ideia",
+      html: `<div class="modal-head"><div><span class="kicker">${existing ? "Editar ideia" : "Nova ideia"}</span><h2 class="h-page">${existing ? "Ajustar a ideia" : "O que falta no site?"}</h2></div>
+        <button class="icon-btn" data-close aria-label="Fechar">${X_ICON}</button></div>
+        <form class="modal-form" id="f" novalidate>
+          <div class="field"><label class="label" for="iTitle">A ideia</label><input class="input" id="iTitle" value="${esc(i.title)}" maxlength="90" placeholder="Ex.: um mural de fotos do mês" autofocus /></div>
+          <div class="field"><label class="label" for="iWhy">Por que seria legal (opcional)</label><textarea class="textarea" id="iWhy" style="min-height:100px" maxlength="300">${esc(i.why || "")}</textarea></div>
+          ${authorPicker(i.by, "Ideia de", { gabriel: "Gabriel", naomy: "Naomy" }, "by")}
+          <p class="field-error" id="iErr"></p>
+          <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Adicionar"} <span class="arrow" aria-hidden="true">›</span></button></div>
+        </form>`,
+      onMount(box, api) {
+        wireRadios(box);
+        $("#f", box).addEventListener("submit", (e) => {
+          e.preventDefault();
+          guard(async () => {
+            const title = $("#iTitle", box).value.trim();
+            if (!title) { $("#iErr", box).textContent = "Escreva a ideia."; $("#iTitle", box).focus(); return; }
+            const by = box.querySelector('[data-pick="by"][aria-checked=true]')?.dataset.val || "gabriel";
+            Store.invalidateSettings();
+            const list = [...((await Store.getSettings()).customIdeas || [])];
+            const item = { ...i, id: i.id || "minha-" + Photos.newId(), title, why: $("#iWhy", box).value.trim(), by, createdAt: i.createdAt || new Date().toISOString() };
+            const at = list.findIndex((x) => x.id === item.id);
+            if (at >= 0) list[at] = item; else list.unshift(item);
+            await Store.saveSettings({ customIdeas: list });
+            api.close();
+            savedPing();
+            toast(existing ? "Ideia atualizada." : "Ideia adicionada.", { mood: "feliz" });
+            if (!existing) window.Notify && Notify.event({ title: "Nova ideia para o site", body: title, url: "#ideias" });
+            go("ideias");
+          });
+        });
+      },
+    });
+  }
+
+  async function updateIdeas(fn) {
+    Store.invalidateSettings();
+    const list = [...((await Store.getSettings()).customIdeas || [])];
+    await Store.saveSettings({ customIdeas: fn(list) });
+    savedPing();
+  }
+
   function momentCard(m, days) {
     const day = m.dayId && days.find((d) => d.id === m.dayId);
     const cat = CATS[m.category] || CATS.simples;
@@ -1236,7 +1403,7 @@
         ? `<button class="polaroid has-photo" data-mlight="${m.id}" aria-label="Ver ${m.photos.length} foto${m.photos.length > 1 ? "s" : ""} de ${esc(m.title)}">${M({ mood: cat.mood })}${photoImg(m.photos[0], "cover-img")}${m.photos.length > 1 ? `<span class="ph-count num">+${m.photos.length - 1}</span>` : ""}</button>`
         : `<div class="polaroid" aria-hidden="true">${M({ mood: cat.mood, soft: m.category === "simples" })}</div>`}
       <div class="moment-head">
-        <span class="kicker">${esc(cat.label)}${m.date ? " · " + esc(fmtShort(m.date)) : ""}</span>
+        <span class="kicker">${esc(cat.label)}${m.date ? " · " + esc(fmtShort(m.date)) : ""}${isMilestone(m) ? ` · <span class="mark-tag">Marco</span>` : ""}</span>
         <button class="fav" aria-pressed="${!!m.favorite}" aria-label="${m.favorite ? "Tirar dos favoritos" : "Favoritar"}" data-fav="${m.id}"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-8.8C1.5 7.7 3.6 4.5 7 4.5c2 0 3.4 1.2 5 3 1.6-1.8 3-3 5-3 3.4 0 5.5 3.2 4 6.7C19 15.6 12 20 12 20Z"/></svg></button>
       </div>
       <h3 class="h-card">${esc(m.title)}</h3>
@@ -1400,7 +1567,10 @@
             api.close();
             savedPing();
             toast(existing ? "Dia atualizado." : "Pasta criada. Que dia bom!", { mood: row.mood });
-            if (!existing) burst(innerWidth / 2, innerHeight / 2);
+            if (!existing) {
+              burst(innerWidth / 2, innerHeight / 2);
+              window.Notify && Notify.event({ title: "Novo dia na linha do tempo", body: `${row.title} · ${fmtShort(row.date)}`, url: "#dias" });
+            }
             await go(["inicio", "calendario"].includes(current) ? current : "dias");
           });
         });
@@ -1446,6 +1616,7 @@
             dirty = true;
             savedPing();
             toast("Fotos guardadas na pasta.", { mood: "apaixonado" });
+            window.Notify && Notify.event({ title: "Fotos novas", body: `${d.title} · ${fmtShort(d.date)}`, url: "#dias" });
             drawGallery();
           });
           const thumbs = wrap.querySelector(".photo-thumbs");
@@ -1522,12 +1693,19 @@
           </div>
           ${authorPicker(m.category, "Categoria", Object.fromEntries(Object.entries(CATS).map(([k, v]) => [k, v.label])), "category")}
           <div class="field"><label class="label" for="mText">Detalhes</label><textarea class="textarea" id="mText" placeholder="O que fez esse momento ser especial?">${esc(m.text)}</textarea></div>
+          <div class="lock-opt"><div class="lock-opt-row">
+            <button type="button" class="switch" role="switch" aria-checked="${isMilestone(m)}" id="mMark" aria-labelledby="mMarkLbl"></button>
+            <div><span id="mMarkLbl" class="lock-opt-title">Contar em Marcos</span>
+            <span class="small subtle" style="display:block">Mostra há quanto tempo foi e avisa quando fizer aniversário.</span></div>
+          </div></div>
           ${photoField(ph.photos)}
           <div class="modal-foot" style="margin-top:0"><button type="button" class="btn btn-secondary" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${existing ? "Salvar" : "Guardar momento"} <span class="arrow" aria-hidden="true">›</span></button></div>
         </form>`,
       onMount(box, api) {
         wireRadios(box);
         wirePhotoField(box, ph, `momentos/${m.id}`);
+        const mark = $("#mMark", box);
+        mark.addEventListener("click", () => mark.setAttribute("aria-checked", String(mark.getAttribute("aria-checked") !== "true")));
         const dateI = $("#mDate", box), dayS = $("#mDay", box);
         dateI.addEventListener("change", () => { const match = days.find((d) => d.date === dateI.value); if (match) dayS.value = match.id; });
         dayS.addEventListener("change", () => { const d = days.find((x) => x.id === dayS.value); if (d) dateI.value = d.date; });
@@ -1537,11 +1715,14 @@
             const title = $("#mTitle", box).value.trim();
             if (!title) { $("#mErr", box).textContent = "Dê um nome para o momento."; $("#mTitle", box).focus(); return; }
             if (ph.pending) { $("#mErr", box).textContent = "Espere as fotos terminarem de subir."; return; }
+            const milestone = mark.getAttribute("aria-checked") === "true";
+            if (milestone && !dateI.value) { $("#mErr", box).textContent = "Para contar em Marcos, o momento precisa de uma data."; dateI.focus(); return; }
             await Store.upsert("moments", {
               ...m, title, date: dateI.value, dayId: dayS.value || null, text: $("#mText", box).value.trim(),
               category: box.querySelector('[data-pick="category"][aria-checked=true]')?.dataset.val || "simples",
-              photos: ph.photos,
+              photos: ph.photos, milestone,
             });
+            if (!existing) window.Notify && Notify.event({ title: "Novo momento", body: title, url: "#momentos" });
             saved = true;
             Photos.remove(ph.removed);
             api.close();
@@ -1616,6 +1797,10 @@
             api.close();
             savedPing();
             toast(locked ? `Cartinha trancada até ${fmtShort(unlockAt)}.` : "Cartinha enviada para o envelope.", { mood: "apaixonado" });
+            // o aviso nunca mostra o texto da cartinha, só que ela chegou
+            window.Notify && Notify.event(locked
+              ? { title: "Chegou uma cartinha trancada", body: `Abre em ${fmtShort(unlockAt)}${unlockLabel ? ` · ${unlockLabel}` : ""}`, url: "#cartinhas" }
+              : { title: "Chegou uma cartinha para você", body: $("#lTitle", box).value.trim() || "Para você", url: "#cartinhas" });
             burst(innerWidth / 2, innerHeight / 2);
             go("cartinhas");
           });
@@ -1723,8 +1908,33 @@
       if (act === "new-moment") return momentForm();
       if (act === "new-letter") return letterForm();
       if (act === "new-first") return firstForm();
+      if (act === "new-idea") return ideaForm();
+      const ie = t.closest("[data-idea-edit]");
+      if (ie) return ideaForm(((await Store.getSettings()).customIdeas || []).find((x) => x.id === ie.dataset.ideaEdit));
+      const idn = t.closest("[data-idea-done]");
+      if (idn) { await updateIdeas((l) => l.map((x) => (x.id === idn.dataset.ideaDone ? { ...x, done: !x.done } : x))); return refresh(); }
+      const idd = t.closest("[data-idea-del]");
+      if (idd) {
+        const it = ((await Store.getSettings()).customIdeas || []).find((x) => x.id === idd.dataset.ideaDel);
+        if (!it || !(await confirmModal({ title: `Excluir “${it.title}”?`, text: "A ideia some da lista." }))) return;
+        await updateIdeas((l) => l.filter((x) => x.id !== it.id));
+        return refresh();
+      }
       const fi = t.closest("[data-first-idea]");
       if (fi) return firstForm(null, fi.dataset.firstIdea);
+      const nw = t.closest("[data-notify-who]");
+      if (nw) { $$("[data-notify-who]").forEach((b) => b.setAttribute("aria-checked", String(b === nw))); Notify.setWho(nw.dataset.notifyWho); return; }
+      const na = t.closest("[data-notify]");
+      if (na) return notifyAction(na.dataset.notify, na);
+      const um = t.closest("[data-unmark]");
+      if (um) {
+        const m = await Store.get("moments", um.dataset.unmark);
+        if (!m) return;
+        await Store.upsert("moments", { ...m, milestone: false });
+        savedPing();
+        toast("Saiu dos marcos. Ele continua em Momentos.", { mood: "tranquilo", action: { label: "Desfazer", fn: async () => { await Store.upsert("moments", { ...m, milestone: true }); refresh(); } } });
+        return refresh();
+      }
       const ef = t.closest("[data-edit-first]");
       if (ef) return firstForm(await Store.get("moments", ef.dataset.editFirst));
       if (act === "edit-since") {
@@ -1776,6 +1986,7 @@
       if (is) { ideasSort = is.dataset.isort; return go("ideias"); }
       const vote = t.closest("[data-vote]");
       if (vote) {
+        Store.invalidateSettings();
         const s = await Store.getSettings();
         const votes = { ...(s.votes || {}) };
         const who = vote.dataset.who, id = vote.dataset.vote;

@@ -14,4 +14,7 @@
 window.GN_CONFIG = {
   supabaseUrl: "https://kaxbzjumpsuoeufwuuzo.supabase.co",
   supabaseAnonKey: "sb_publishable_L4liu5oG5RnOcqfTiNRYlQ_Je6bKCSL",
+  // Chave PÚBLICA dos avisos no celular (Web Push). A privada fica só nos
+  // segredos do Supabase, nunca aqui.
+  vapidPublicKey: "BBJ-V7_YfP-hvOmfserKMIN6qEmbqinkbvoWFezlJJOXpu4QPFYMCd7yuKjZh5IOL7Xi9CiPP5tOCUd483lWIU4",
 };

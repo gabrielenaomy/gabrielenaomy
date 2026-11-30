@@ -19,4 +19,7 @@ Site estático (HTML + CSS + JS clássico, sem build). GSAP 3.12.5 via cdnjs. Fo
 - Toda leitura e escrita passa por `Store` (`js/store.js`). Para trocar de backend, troque o adaptador e não mexa na interface.
 - O repositório é público: nunca coloque o e-mail, a senha ou chaves `service_role` no código. O login guarda só um hash PBKDF2.
 - Itens de demonstração têm `example: true` e aparecem marcados como "Exemplo".
+- Marcos são momentos com `milestone: true` (ou da categoria `primeira`, a não ser que `milestone: false`). Use `isMilestone()`.
+- Avisos no celular: `js/notify.js` + `sw.js` + a função `supabase/functions/notify`. Ao criar algo novo, chame `Notify.event({ title, body, url })` e nunca mande o texto de uma cartinha. As chaves privadas (VAPID, CRON_SECRET) ficam só no `segredos-supabase.txt` (gitignored) e nos Secrets do Supabase.
+- Commits saem só como gabriel-giovanini, sem linha de coautoria.
 - As fotos usam o bucket privado `fotos` (`supabase/storage.sql`) e passam sempre por `Photos` (`js/photos.js`). Os itens guardam `photos: [{ path, w, h }]`. Para mostrar uma foto, use `<img data-photo="path">`, e `Photos.hydrate()` preenche os links temporários. Ao excluir um item, apague as fotos dele.

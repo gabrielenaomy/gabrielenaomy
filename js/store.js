@@ -98,6 +98,9 @@
     if (!settingsCache) settingsCache = await adapter.readSettings();
     return settingsCache;
   }
+  /** Esquece a cópia em memória (para ler de novo o que o outro aparelho salvou). */
+  function invalidateSettings() { settingsCache = null; }
+
   async function saveSettings(patch) {
     settingsCache = { ...(await getSettings()), ...patch };
     await adapter.writeSettings(settingsCache);
@@ -134,7 +137,7 @@
   function useAdapter(a) { adapter = a; for (const k in cache) delete cache[k]; settingsCache = null; }
 
   window.Store = {
-    list, get, upsert, remove, getSettings, saveSettings,
+    list, get, upsert, remove, getSettings, saveSettings, invalidateSettings,
     loadExamples, clearExamples, hasExamples,
     useAdapter, LocalAdapter, SupabaseAdapter,
     get backend() { return adapter.name; },

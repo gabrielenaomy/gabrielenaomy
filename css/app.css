@@ -461,6 +461,26 @@ button { font: inherit; color: inherit; }
 .first-mascot .mascot { width: 100%; height: auto; }
 .first-ideas { margin-top: var(--s-12); }
 .ideas-link { grid-column: 1 / -1; justify-self: start; }
+.mark-tag { color: var(--brand-800); }
+.notify-wrap { grid-column: 1 / -1; }
+.notify-wrap:empty { display: none; }
+.notify-card { display: grid; grid-template-columns: auto 1fr auto; gap: var(--s-5); align-items: center; padding: var(--s-5) var(--s-6); border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--border); }
+.notify-card strong { color: var(--text); }
+.notify-card.on { border-color: rgba(31, 138, 91, .35); }
+.notify-ico { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--brand-600); }
+.notify-card.on .notify-ico { color: var(--success); }
+.notify-ico svg { width: 22px; height: 22px; }
+.notify-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; justify-content: flex-end; }
+.ann-card { display: grid; grid-template-columns: 72px 1fr auto; gap: var(--s-6); align-items: center; margin-top: var(--s-16); border-color: var(--brand-300);
+  background: radial-gradient(circle at 20% 30%, var(--brand-50), var(--surface-2) 60%); }
+.ann-card .mascot { width: 72px; height: auto; }
+@media (max-width: 720px) {
+  .notify-card { grid-template-columns: auto 1fr; }
+  .notify-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .ann-card { grid-template-columns: 1fr; justify-items: start; }
+}
+.first.is-anniversary { border-color: var(--brand-400); box-shadow: 0 0 0 3px rgba(238, 52, 99, .18), var(--shadow-float); }
+.first.is-anniversary .first-since { color: var(--brand-600); font-size: 18px; }
 @media (max-width: 720px) {
   .first { grid-template-columns: 1fr; }
   .first-count { display: flex; align-items: baseline; gap: 8px; text-align: left; min-width: 0; padding: var(--s-3) var(--s-4); }
@@ -617,6 +637,7 @@ button { font: inherit; color: inherit; }
 .idea-needs { display: inline-flex; align-items: center; gap: 8px; margin-top: var(--s-3); font-size: 13px; color: var(--text-subtle); }
 .idea-needs::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--success); }
 .idea-needs.supabase::before { background: var(--warning); }
+.idea-needs.nossa::before { background: var(--brand-400); }
 .idea-needs.feito { color: var(--brand-700); font-weight: 600; }
 .idea-needs.feito::before { background: var(--brand-600); }
 .idea-votes { display: flex; flex-direction: column; gap: var(--s-2); }
